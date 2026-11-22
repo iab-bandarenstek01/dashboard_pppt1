@@ -85,7 +85,7 @@ export const JabatanPage: React.FC = () => {
   const pageMode = getPageAccessMode('JABATAN');
   const canAccess = Boolean(currentUser) && pageMode !== 'none';
   const canManageJabatanReturn = Boolean(
-    currentUser && (isSuperAdmin || currentUser.levelId === 'KETUA_JABATAN')
+    currentUser && (isSuperAdmin || (pageMode === 'edit' && currentUser.levelId === 'KETUA_JABATAN'))
   );
   const canUsePusatJabatanChat = Boolean(
     currentUser &&
@@ -130,14 +130,14 @@ export const JabatanPage: React.FC = () => {
   const [chatTopik, setChatTopik] = useState<MessageTopik>('BAKI');
   const [chatText, setChatText] = useState<string>('');
 
-  // By default hide all sections except Section 1 (1. Nama Jabatan) and Dashboard Jabatan
+  // By default hide all sections except Section 1 (1. Nama Jabatan)
   const [expandedSections, setExpandedSections] = useState<{
     dashboardJabatan: boolean;
     kewangan: boolean;
     chat: boolean;
     s3: boolean;
   }>({
-    dashboardJabatan: true,
+    dashboardJabatan: false,
     kewangan: false,
     chat: false,
     s3: false,
@@ -1143,6 +1143,7 @@ export const JabatanPage: React.FC = () => {
           onSendMessage={handleSendJabatanMessage}
           onDeleteMessage={deletePusatJabatanMessage}
           onNotify={showNotification}
+          canEdit={isSuperAdmin || pageMode === 'edit'}
         />
       )}
 

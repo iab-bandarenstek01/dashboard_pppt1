@@ -823,6 +823,17 @@ export const PegawaiPage: React.FC = () => {
                 <span>Dashboard Peribadi Pegawai · Kawalan Akses Peringkat Rekod (RBAC)</span>
                 <span className="text-slate-500">·</span>
                 <span className="font-mono text-white">{activeOfficerIdentity.displayId}</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                    isSuperAdmin
+                      ? 'bg-purple-500/20 text-purple-200 border-purple-400/40'
+                      : pageMode === 'edit'
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                      : 'bg-slate-700 text-slate-200 border-slate-600'
+                  }`}
+                >
+                  {isSuperAdmin ? 'Super Admin' : pageMode === 'edit' ? 'Akses Edit' : 'Mod Paparan Sahaja'}
+                </span>
               </div>
               <h2 className="text-lg sm:text-2xl font-black tracking-tight text-white mt-1 uppercase truncate">
                 {activeOfficerIdentity.displayName}

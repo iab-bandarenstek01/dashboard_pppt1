@@ -181,7 +181,7 @@ interface ProgramContextType {
   login: (id: string, pass: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   createAdminUser: (user: Omit<AdminUser, 'createdAt'>) => Promise<{ success: boolean; message?: string }>;
-  updateAdminUser: (id: string, updated: Partial<AdminUser>) => { success: boolean; message?: string };
+  updateAdminUser: (id: string, updated: Partial<AdminUser>) => Promise<{ success: boolean; message?: string }>;
   toggleAdminUserActive: (userId: string) => { success: boolean; message?: string };
   deleteAdminUser: (id: string) => { success: boolean; message?: string };
   changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
@@ -513,12 +513,12 @@ const INITIAL_ADMIN_USERS: AdminUser[] = [
     jabatanAccess: {
       'JABATAN PENGURUSAN SISTEM MAKLUMAT': 'view',
     },
-    allowedPages: ['DASHBOARD BERSEPADU', 'PERINCIAN PROGRAM', 'PUSAT', 'JABATAN'],
+    allowedPages: ['PERINCIAN PROGRAM', 'PEGAWAI', 'ANALISIS PEGAWAI', 'JABATAN'],
     pageAccess: {
-      'DASHBOARD BERSEPADU': 'view',
-      'PERINCIAN PROGRAM': 'view',
-      'PUSAT': 'view',
-      'JABATAN': 'view',
+      'PERINCIAN PROGRAM': 'edit',
+      'PEGAWAI': 'edit',
+      'ANALISIS PEGAWAI': 'view',
+      'JABATAN': 'edit',
     },
     createdAt: '2026-01-15',
   },
@@ -1812,8 +1812,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         allowedPages: user.allowedPages || [],
         allowedJabatans: user.allowedJabatans || [],
         updatedAt: new Date().toISOString(),
-      }),
-      { merge: true }
+      })
     );
   };
 
@@ -2007,21 +2006,24 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return 'view';
     }
 
-    // Personalised Officer Dashboard: accessible to every authenticated officer (RBAC filtered to own assignments)
-    if (key === 'PEGAWAI') {
-      if (currentUser.pageAccess && currentUser.pageAccess['PEGAWAI'] === 'edit') {
-        return 'edit';
+    // Strict RBAC governed by Page Admin Section 8 (8. KEBENARAN VIEW/PAPAR PAGE)
+    if (currentUser.pageAccess) {
+      if (Object.prototype.hasOwnProperty.call(currentUser.pageAccess, key)) {
+        return currentUser.pageAccess[key] === 'edit' ? 'edit' : 'view';
       }
-      return 'view';
-    }
-
-    // Check new granular pageAccess map first
-    if (currentUser.pageAccess && Object.prototype.hasOwnProperty.call(currentUser.pageAccess, key)) {
-      return currentUser.pageAccess[key] === 'edit' ? 'edit' : 'view';
+      const matchedEntry = Object.entries(currentUser.pageAccess).find(
+        ([k]) => k.trim().toUpperCase() === key
+      );
+      if (matchedEntry) {
+        return matchedEntry[1] === 'edit' ? 'edit' : 'view';
+      }
     }
 
     // Legacy allowedPages array fallback -> view only by default
-    if (currentUser.allowedPages && currentUser.allowedPages.includes(key)) {
+    if (
+      currentUser.allowedPages &&
+      currentUser.allowedPages.some((pg) => pg.trim().toUpperCase() === key)
+    ) {
       return 'view';
     }
 
@@ -2451,12 +2453,22 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const progStatus = (prog.statusProgram || '').trim().toUpperCase();
       if (progStatus === 'SELESAI') return false;
 
-      // User must have Edit permission for ADMIN or PERINCIAN PROGRAM
+      // User must have Edit permission for ADMIN or PERINCIAN PROGRAM (governed by Section 8)
       if (!canEditPage('ADMIN') && !canEditPage('PERINCIAN PROGRAM')) {
         return false;
       }
 
       const level = currentUser.levelId;
+      if (level === 'PENGARAH' || level === 'TPP_TPL') {
+        if (filterScope.isJabatanRestricted && filterScope.allowedJabatans.length > 0) {
+          const allowedJabsUpper = new Set(
+            filterScope.allowedJabatans.map((j) => j.trim().toUpperCase())
+          );
+          return allowedJabsUpper.has((prog.jabatan || '').trim().toUpperCase());
+        }
+        return true;
+      }
+
       if (level === 'KETUA_PUSAT') {
         const allowedPusatsUpper = new Set(
           filterScope.allowedPusats.map((p) => p.trim().toUpperCase())
@@ -2477,7 +2489,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return allowedJabsUpper.has((prog.jabatan || '').trim().toUpperCase());
       }
 
-      if (level === 'P_PB') {
+      if (level === 'P_PB' || level === 'URUS_SETIA') {
         const userIdNorm = (currentUser.id || '').trim().toUpperCase();
         const userNameNorm = (currentUser.name || '').trim().toUpperCase();
         const matchedPeg = pegawaiList.find(
@@ -2492,6 +2504,8 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const pName = (prog.pengurusNama || '').trim().toUpperCase();
         const pbId = (prog.pengurusBersamaId || '').trim().toUpperCase();
         const pbName = (prog.pengurusBersamaNama || '').trim().toUpperCase();
+        const usId = (prog.urusSetiaId || '').trim().toUpperCase();
+        const usName = (prog.urusSetiaNama || '').trim().toUpperCase();
 
         const isPengurus =
           (pId !== '' && (pId === userIdNorm || (pegIdNorm !== '' && pId === pegIdNorm))) ||
@@ -2501,10 +2515,13 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
           (pbId !== '' && (pbId === userIdNorm || (pegIdNorm !== '' && pbId === pegIdNorm))) ||
           (pbName !== '' && (pbName === userNameNorm || (pegNameNorm !== '' && pbName === pegNameNorm)));
 
-        return isPengurus || isPengurusBersama;
+        const isUrusSetia =
+          (usId !== '' && (usId === userIdNorm || (pegIdNorm !== '' && usId === pegIdNorm))) ||
+          (usName !== '' && (usName === userNameNorm || (pegNameNorm !== '' && usName === pegNameNorm)));
+
+        return isPengurus || isPengurusBersama || isUrusSetia;
       }
 
-      // PENGARAH, TPP_TPL, URUS_SETIA cannot edit Perincian Maklumat Lengkap Program
       return false;
     },
     [currentUser, isSuperAdmin, filterScope, jabatanMap, pegawaiList]
@@ -2731,10 +2748,10 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   };
 
-  const updateAdminUser = (
+  const updateAdminUser = async (
     id: string,
     updated: Partial<AdminUser>
-  ): { success: boolean; message?: string } => {
+  ): Promise<{ success: boolean; message?: string }> => {
     if (!currentUser || !isSuperAdmin) {
       return { success: false, message: 'Hanya Super Admin dibenarkan mengemaskini ID Admin.' };
     }
@@ -2764,6 +2781,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ...target,
       ...updated,
       ...(nextPassword ? { password: nextPassword } : {}),
+      id: target.id,
       role: nextRole,
       levelId: id.toUpperCase() === 'AMAN' ? 'SUPER_ADMIN' : nextLevelId,
       name: updated.name !== undefined ? updated.name.trim() : target.name,
@@ -2773,20 +2791,50 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       jabatanAccess: updated.jabatanAccess !== undefined ? updated.jabatanAccess : target.jabatanAccess,
       allowedPages: updated.allowedPages !== undefined ? updated.allowedPages : target.allowedPages,
       pageAccess: updated.pageAccess !== undefined ? updated.pageAccess : target.pageAccess,
+      createdAt: target.createdAt || new Date().toISOString().slice(0, 10),
     };
 
-    setAdminUsers((prev) => prev.map((u) => (u.id === id ? modifiedUser : u)));
-
-    if (currentUser.id === id) {
-      setCurrentUser(modifiedUser);
-    }
-
-    setDoc(doc(db, 'admins', id), sanitizeData(modifiedUser), { merge: true }).catch((err) => {
-      handleFirestoreError(err, { operation: OperationType.UPDATE, path: `admins/${id}` });
+    // Build strict isValidAdmin-compliant Firestore payload and write WITHOUT { merge: true }
+    // so unchecked keys in pageAccess / jabatanAccess are properly removed from Firestore.
+    const cleanAdminPayload: AdminUser = sanitizeData({
+      id: modifiedUser.id,
+      authUid: modifiedUser.authUid,
+      firebaseAuthSynced: modifiedUser.firebaseAuthSynced,
+      password: modifiedUser.password,
+      name: modifiedUser.name,
+      role: modifiedUser.role,
+      levelId: modifiedUser.levelId,
+      pusat: modifiedUser.pusat,
+      jabatan: modifiedUser.jabatan,
+      allowedJabatans: modifiedUser.allowedJabatans,
+      jabatanAccess: modifiedUser.jabatanAccess,
+      allowedPages: modifiedUser.allowedPages,
+      pageAccess: modifiedUser.pageAccess,
+      emel: modifiedUser.emel,
+      noHp: modifiedUser.noHp,
+      photoUrl: modifiedUser.photoUrl,
+      isActive: modifiedUser.isActive,
+      lastLoginAt: modifiedUser.lastLoginAt,
+      createdAt: modifiedUser.createdAt,
     });
 
-    if (modifiedUser.authUid) {
-      syncAuthUserRuleDoc(modifiedUser.authUid, modifiedUser).catch(() => {});
+    try {
+      await setDoc(doc(db, 'admins', target.id), cleanAdminPayload);
+      if (modifiedUser.authUid) {
+        await syncAuthUserRuleDoc(modifiedUser.authUid, modifiedUser);
+      }
+    } catch (err: any) {
+      handleFirestoreError(err, { operation: OperationType.UPDATE, path: `admins/${target.id}` });
+      return {
+        success: false,
+        message: `Gagal menyimpan kemaskini ke pangkalan data Firestore: ${err?.message || 'Ralat kebenaran / rangkaian.'}`,
+      };
+    }
+
+    setAdminUsers((prev) => prev.map((u) => (u.id === target.id ? modifiedUser : u)));
+
+    if (currentUser.id === target.id) {
+      setCurrentUser(modifiedUser);
     }
 
     // Sync password changes to Firebase Authentication if password was updated
@@ -5543,11 +5591,11 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!currentUser) {
       return { success: false, message: 'Sila log masuk untuk membuat agihan kepada jabatan.' };
     }
-    const isKetuaPusatUser = currentUser.levelId === 'KETUA_PUSAT';
+    const isKetuaPusatUser = currentUser.levelId === 'KETUA_PUSAT' && canEditPage('PUSAT');
     if (!isSuperAdmin && !isKetuaPusatUser) {
       return {
         success: false,
-        message: 'Akses ditolak. Hanya Ketua Pusat atau Super Admin boleh membuat agihan kepada jabatan.',
+        message: 'Akses ditolak. Hanya Ketua Pusat (dengan kebenaran Edit Page Pusat) atau Super Admin boleh membuat agihan kepada jabatan.',
       };
     }
 
@@ -5656,8 +5704,8 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const deleteJabatanAllocation = (id: string): { success: boolean; message?: string } => {
-    if (!currentUser || (!isSuperAdmin && currentUser.levelId !== 'KETUA_PUSAT')) {
-      return { success: false, message: 'Hanya Ketua Pusat atau Super Admin boleh memadam rekod agihan.' };
+    if (!currentUser || (!isSuperAdmin && !(currentUser.levelId === 'KETUA_PUSAT' && canEditPage('PUSAT')))) {
+      return { success: false, message: 'Hanya Ketua Pusat (dengan kebenaran Edit Page Pusat) atau Super Admin boleh memadam rekod agihan.' };
     }
     const target = jabatanAllocations.find((a) => a.id === id);
     if (!target) {
@@ -5704,11 +5752,11 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { success: false, message: 'Sila log masuk untuk meneruskan tindakan ini.' };
     }
     const isTarik = entry.jenisTindakan === 'TARIK';
-    if (isTarik && !isSuperAdmin && currentUser.levelId !== 'KETUA_PUSAT') {
-      return { success: false, message: 'Hanya Ketua Pusat atau Super Admin boleh menarik semula peruntukan jabatan.' };
+    if (isTarik && !isSuperAdmin && !(currentUser.levelId === 'KETUA_PUSAT' && canEditPage('PUSAT'))) {
+      return { success: false, message: 'Hanya Ketua Pusat (dengan kebenaran Edit Page Pusat) atau Super Admin boleh menarik semula peruntukan jabatan.' };
     }
-    if (!isTarik && !isSuperAdmin && currentUser.levelId !== 'KETUA_JABATAN') {
-      return { success: false, message: 'Hanya Ketua Jabatan atau Super Admin boleh memulangkan peruntukan ke Pusat.' };
+    if (!isTarik && !isSuperAdmin && !(currentUser.levelId === 'KETUA_JABATAN' && canEditPage('JABATAN'))) {
+      return { success: false, message: 'Hanya Ketua Jabatan (dengan kebenaran Edit Page Jabatan) atau Super Admin boleh memulangkan peruntukan ke Pusat.' };
     }
 
     const o21 = Math.max(0, Number(entry.os21000) || 0);
@@ -5801,12 +5849,12 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     const allowed =
       isSuperAdmin ||
-      currentUser.levelId === 'KETUA_PUSAT' ||
-      currentUser.levelId === 'KETUA_JABATAN';
+      (currentUser.levelId === 'KETUA_PUSAT' && canEditPage('PUSAT')) ||
+      (currentUser.levelId === 'KETUA_JABATAN' && canEditPage('JABATAN'));
     if (!allowed) {
       return {
         success: false,
-        message: 'Hanya Ketua Pusat dan Ketua Jabatan dibenarkan berkomunikasi di saluran ini.',
+        message: 'Hanya Ketua Pusat atau Ketua Jabatan yang mempunyai kebenaran Edit halaman dibenarkan menghantar mesej di saluran ini.',
       };
     }
     const text = (entry.mesej || '').trim();
@@ -5853,9 +5901,10 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     if (!isSuperAdmin) {
       const isRoleAllowed =
-        currentUser.levelId === 'KETUA_PUSAT' || currentUser.levelId === 'KETUA_JABATAN';
+        (currentUser.levelId === 'KETUA_PUSAT' && canEditPage('PUSAT')) ||
+        (currentUser.levelId === 'KETUA_JABATAN' && canEditPage('JABATAN'));
       if (!isRoleAllowed) {
-        return { success: false, message: 'Hanya Ketua Pusat, Ketua Jabatan atau Super Admin boleh memadam mesej.' };
+        return { success: false, message: 'Hanya Ketua Pusat, Ketua Jabatan (kebenaran Edit) atau Super Admin boleh memadam mesej.' };
       }
       if ((target.pengirimId || '').toUpperCase() !== (currentUser.id || '').toUpperCase()) {
         return { success: false, message: 'Anda hanya boleh memadam mesej anda sendiri.' };

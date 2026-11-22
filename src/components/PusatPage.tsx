@@ -110,7 +110,7 @@ export const PusatPage: React.FC = () => {
   const pageMode = getPageAccessMode('PUSAT');
   const canAccess = Boolean(currentUser) && pageMode !== 'none';
   const canManagePusatFinance = Boolean(
-    currentUser && (isSuperAdmin || currentUser.levelId === 'KETUA_PUSAT')
+    currentUser && (isSuperAdmin || (pageMode === 'edit' && currentUser.levelId === 'KETUA_PUSAT'))
   );
   const canUsePusatJabatanChat = Boolean(
     currentUser &&
@@ -174,7 +174,7 @@ export const PusatPage: React.FC = () => {
   const [chatTopik, setChatTopik] = useState<MessageTopik>('BAKI');
   const [chatText, setChatText] = useState<string>('');
 
-  // By default hide all sections except Section 1 (1. Nama Pusat) and Dashboard Pusat
+  // By default hide all sections except Section 1 (1. Nama Pusat)
   const [expandedSections, setExpandedSections] = useState<{
     dashboardPusat: boolean;
     peruntukanPusat: boolean;
@@ -184,7 +184,7 @@ export const PusatPage: React.FC = () => {
     chat: boolean;
     s4: boolean;
   }>({
-    dashboardPusat: true,
+    dashboardPusat: false,
     peruntukanPusat: false,
     s2: false,
     s2b: false,
@@ -246,7 +246,9 @@ export const PusatPage: React.FC = () => {
 
   const canDeleteAgihanRecord = (rec: JabatanAllocationRecord) => {
     if (isSuperAdmin) return { allowed: true, expired: false };
-    if (currentUser?.levelId !== 'KETUA_PUSAT') return { allowed: false, expired: false };
+    if (currentUser?.levelId !== 'KETUA_PUSAT' || pageMode !== 'edit') {
+      return { allowed: false, expired: false };
+    }
     const createdMs = rec.createdAtMs ?? (rec.createdAt ? Date.parse(rec.createdAt) : NaN);
     if (!isNaN(createdMs) && Date.now() - createdMs <= THREE_DAYS_MS) {
       return { allowed: true, expired: false };
@@ -721,16 +723,6 @@ export const PusatPage: React.FC = () => {
     [pusatPrograms, pegawaiList]
   );
 
-  const pusatBakiTerkiniTotal = useMemo(
-    () => jabatanMetricsList.reduce((sum, jm) => sum + jm.finSummary.jumlahBakiTerkini.total, 0),
-    [jabatanMetricsList]
-  );
-
-  const pusatPenjimatanTotal = useMemo(
-    () => jabatanMetricsList.reduce((sum, jm) => sum + jm.finSummary.bakiPenjimatan.total, 0),
-    [jabatanMetricsList]
-  );
-
   const pusatBelanjaSebenarCard = peruntukanDiluluskan - pusatPool.bakiPusatUntukAgihan.total;
 
   if (!canAccess) {
@@ -1057,7 +1049,7 @@ export const PusatPage: React.FC = () => {
             <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300/90 block">
               Ringkasan Kewangan Pusat
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">
                   Peruntukan Diluluskan
@@ -1096,22 +1088,6 @@ export const PusatPage: React.FC = () => {
                 </span>
                 <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
                   {formatRMWithPrefix(pusatBelanjaSebenarCard)}
-                </span>
-              </div>
-              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
-                <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                  Baki Terkini
-                </span>
-                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
-                  {formatRMWithPrefix(pusatBakiTerkiniTotal)}
-                </span>
-              </div>
-              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
-                <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                  Penjimatan
-                </span>
-                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
-                  {formatRMWithPrefix(pusatPenjimatanTotal)}
                 </span>
               </div>
             </div>
@@ -2080,6 +2056,7 @@ export const PusatPage: React.FC = () => {
           onSendMessage={handleSendChatMessage}
           onDeleteMessage={deletePusatJabatanMessage}
           onNotify={showNotification}
+          canEdit={isSuperAdmin || pageMode === 'edit'}
         />
       )}
 

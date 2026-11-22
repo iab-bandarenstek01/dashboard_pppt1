@@ -192,8 +192,21 @@ export const AdminPage: React.FC = () => {
   const [newAdminPusat, setNewAdminPusat] = useState('');
   const [newAdminJabatan, setNewAdminJabatan] = useState('');
   const [newAdminJabatanAccess, setNewAdminJabatanAccess] = useState<Record<string, AccessMode>>({});
-  const [newAdminPageAccess, setNewAdminPageAccess] = useState<Record<string, AccessMode>>({});
+  const [newAdminPageAccess, setNewAdminPageAccess] = useState<Record<string, AccessMode>>({
+    'PERINCIAN PROGRAM': 'edit',
+    'PEGAWAI': 'edit',
+  });
   const [userActionMsg, setUserActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Table header filters for Senarai Akaun Berdaftar Mengikut Level ID
+  const [adminFilterId, setAdminFilterId] = useState('');
+  const [adminFilterName, setAdminFilterName] = useState('');
+  const [adminFilterLevel, setAdminFilterLevel] = useState('SEMUA');
+  const [adminFilterStatus, setAdminFilterStatus] = useState('SEMUA');
+  const [adminFilterJabatan, setAdminFilterJabatan] = useState('SEMUA');
+  const [adminFilterPage, setAdminFilterPage] = useState('SEMUA');
+  const [isSyncingDefaultPages, setIsSyncingDefaultPages] = useState(false);
+  const [isSavingEditAdmin, setIsSavingEditAdmin] = useState(false);
 
   // Derived arrays for convenient length & selection checks
   const newAdminSelectedJabatans = useMemo(() => Object.keys(newAdminJabatanAccess), [newAdminJabatanAccess]);
@@ -652,6 +665,147 @@ export const AdminPage: React.FC = () => {
     { key: 'BAKI PERUNTUKAN', label: 'BAKI PERUNTUKAN' },
     { key: 'ADMIN MONITORING DASHBOARD', label: 'ADMIN MONITORING DASHBOARD' },
   ];
+
+  // Default 8. KEBENARAN VIEW/PAPAR PAGE presets when choosing Level ID
+  const getDefaultPageAccessForLevel = (levelId: AdminLevelId): Record<string, AccessMode> => {
+    if (levelId === 'P_PB' || levelId === 'URUS_SETIA') {
+      return {
+        'PERINCIAN PROGRAM': 'edit',
+        'PEGAWAI': 'edit',
+      };
+    }
+    if (levelId === 'KETUA_JABATAN') {
+      return {
+        'PERINCIAN PROGRAM': 'edit',
+        'PEGAWAI': 'edit',
+        'ANALISIS PEGAWAI': 'view',
+        'JABATAN': 'edit',
+      };
+    }
+    if (levelId === 'SUPER_ADMIN') {
+      const all: Record<string, AccessMode> = {};
+      AVAILABLE_PAGES.forEach((pg) => {
+        all[pg.key] = 'edit';
+      });
+      return all;
+    }
+    return {};
+  };
+
+  const getNormalizedUserPageAccess = (user: AdminUser): Record<string, AccessMode> => {
+    if (user.pageAccess && Object.keys(user.pageAccess).length > 0) {
+      const out: Record<string, AccessMode> = {};
+      Object.entries(user.pageAccess).forEach(([k, v]) => {
+        out[k.trim().toUpperCase()] = v === 'edit' ? 'edit' : 'view';
+      });
+      return out;
+    }
+    const out: Record<string, AccessMode> = {};
+    (user.allowedPages || []).forEach((pg) => {
+      out[pg.trim().toUpperCase()] = 'view';
+    });
+    return out;
+  };
+
+  const isSameAccessMap = (a: Record<string, AccessMode>, b: Record<string, AccessMode>): boolean => {
+    const keysA = Object.keys(a).sort();
+    const keysB = Object.keys(b).sort();
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k, idx) => k === keysB[idx] && a[k] === b[k]);
+  };
+
+  const accountsNeedingDefaultPageSync = useMemo(() => {
+    return adminUsers.filter((u) => {
+      const lvl = u.levelId || (u.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'URUS_SETIA');
+      if (lvl !== 'P_PB' && lvl !== 'URUS_SETIA' && lvl !== 'KETUA_JABATAN') return false;
+      const expected = getDefaultPageAccessForLevel(lvl);
+      const current = getNormalizedUserPageAccess(u);
+      return !isSameAccessMap(current, expected);
+    });
+  }, [adminUsers]);
+
+  const allUniqueJabatansForFilter = useMemo(() => {
+    const set = new Set<string>();
+    Object.values(jabatanMap)
+      .flat()
+      .forEach((j) => {
+        if (j && j !== 'TIDAK BERKENAAN') set.add(j);
+      });
+    return Array.from(set).sort();
+  }, [jabatanMap]);
+
+  const hasActiveAdminFilters = Boolean(
+    adminFilterId.trim() ||
+      adminFilterName.trim() ||
+      adminFilterLevel !== 'SEMUA' ||
+      adminFilterStatus !== 'SEMUA' ||
+      adminFilterJabatan !== 'SEMUA' ||
+      adminFilterPage !== 'SEMUA'
+  );
+
+  const resetAdminTableFilters = () => {
+    setAdminFilterId('');
+    setAdminFilterName('');
+    setAdminFilterLevel('SEMUA');
+    setAdminFilterStatus('SEMUA');
+    setAdminFilterJabatan('SEMUA');
+    setAdminFilterPage('SEMUA');
+  };
+
+  const filteredAdminUsers = useMemo(() => {
+    const idQ = adminFilterId.trim().toLowerCase();
+    const nameQ = adminFilterName.trim().toLowerCase();
+    return adminUsers.filter((user) => {
+      const isUserSuper = user.role === 'SUPER_ADMIN' || user.levelId === 'SUPER_ADMIN';
+      const resolvedLvl = user.levelId || (user.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'URUS_SETIA');
+      const isActive = user.isActive !== false;
+
+      if (idQ && !user.id.toLowerCase().includes(idQ)) return false;
+      if (nameQ && !(user.name || '').toLowerCase().includes(nameQ)) return false;
+      if (adminFilterLevel !== 'SEMUA' && resolvedLvl !== adminFilterLevel) return false;
+      if (adminFilterStatus === 'ACTIVE' && !isActive) return false;
+      if (adminFilterStatus === 'INACTIVE' && isActive) return false;
+
+      if (adminFilterJabatan !== 'SEMUA') {
+        if (adminFilterJabatan === 'TIADA') {
+          const jabKeys = Object.keys(user.jabatanAccess || {});
+          const legacyJabs = user.allowedJabatans || (user.jabatan ? [user.jabatan] : []);
+          if (isUserSuper || jabKeys.length > 0 || legacyJabs.length > 0) return false;
+        } else if (!isUserSuper) {
+          const jabKeys =
+            user.jabatanAccess && Object.keys(user.jabatanAccess).length > 0
+              ? Object.keys(user.jabatanAccess)
+              : user.allowedJabatans || (user.jabatan ? [user.jabatan] : []);
+          const hasAll = jabKeys.some((j) => j === 'SEMUA JABATAN');
+          if (!hasAll && !jabKeys.some((j) => j.toUpperCase() === adminFilterJabatan.toUpperCase())) {
+            return false;
+          }
+        }
+      }
+
+      if (adminFilterPage !== 'SEMUA') {
+        const pageMap = getNormalizedUserPageAccess(user);
+        const pageKeys = Object.keys(pageMap);
+        if (adminFilterPage === 'TIADA') {
+          if (isUserSuper || pageKeys.length > 0) return false;
+        } else if (!isUserSuper) {
+          if (!Object.prototype.hasOwnProperty.call(pageMap, adminFilterPage.toUpperCase())) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    });
+  }, [
+    adminUsers,
+    adminFilterId,
+    adminFilterName,
+    adminFilterLevel,
+    adminFilterStatus,
+    adminFilterJabatan,
+    adminFilterPage,
+  ]);
 
   const authorizedJabatans = useMemo(() => getAuthorizedJabatanList(), [getAuthorizedJabatanList]);
   const editableJabatans = useMemo(() => getEditableJabatans(), [getEditableJabatans]);
@@ -1431,7 +1585,7 @@ export const AdminPage: React.FC = () => {
       setNewAdminPusat('');
       setNewAdminJabatan('');
       setNewAdminJabatanAccess({});
-      setNewAdminPageAccess({});
+      setNewAdminPageAccess(getDefaultPageAccessForLevel('URUS_SETIA'));
     } else {
       const errMsg = res.message || 'Gagal mendaftar admin.';
       setUserActionMsg({ type: 'error', text: errMsg });
@@ -1502,9 +1656,69 @@ export const AdminPage: React.FC = () => {
     setEditAdminMsg(null);
   };
 
-  const handleSaveEditAdmin = (e: React.FormEvent) => {
+  const handleSyncDefaultPagesByLevel = () => {
+    if (accountsNeedingDefaultPageSync.length === 0) {
+      showNotification({
+        type: 'success',
+        title: 'Semua Rekod Kebenaran Page Terkini',
+        message:
+          'Semua akaun P/PB, Urus Setia, dan Ketua Jabatan dalam Senarai Akaun Berdaftar sudah menggunakan tetapan lalai KEBENARAN VIEW/PAPAR PAGE yang ditetapkan.',
+      });
+      return;
+    }
+
+    const previewList = accountsNeedingDefaultPageSync
+      .map((u) => `• ${u.id} (${getAdminLevelLabel(u.levelId, u.role)})`)
+      .join('\n');
+
+    requestDeleteConfirm(
+      'Kemaskini Kebenaran Page Lalai Mengikut Level ID',
+      `Terdapat ${accountsNeedingDefaultPageSync.length} akaun yang perlu diselaraskan kepada KEBENARAN PAGE lalai:\n${previewList}\n\n• P/PB & Urus Setia: Perincian Program (Edit), Page Pegawai (Edit)\n• Ketua Jabatan: Perincian Program (Edit), Page Pegawai (Edit), Analisis Pegawai Mengikut Program (View), Page Jabatan (Edit)\n\nTeruskan pengemaskinian ke pangkalan data?`,
+      async () => {
+        setIsSyncingDefaultPages(true);
+        let updatedCount = 0;
+        const updatedIds: string[] = [];
+        const failedIds: string[] = [];
+        try {
+          for (const u of accountsNeedingDefaultPageSync) {
+            const lvl = u.levelId || 'URUS_SETIA';
+            const preset = getDefaultPageAccessForLevel(lvl);
+            const res = await updateAdminUser(u.id, {
+              pageAccess: preset,
+              allowedPages: Object.keys(preset),
+            });
+            if (res.success) {
+              updatedCount++;
+              updatedIds.push(`${u.id} (${getAdminLevelLabel(lvl)})`);
+            } else {
+              failedIds.push(u.id);
+            }
+          }
+          if (updatedCount > 0) {
+            const msg = `Berjaya mengemaskini KEBENARAN PAGE untuk ${updatedCount} akaun ke pangkalan data:\n• ${updatedIds.join('\n• ')}`;
+            setUserActionMsg({ type: 'success', text: `Kebenaran Page bagi ${updatedCount} akaun (${updatedIds.join(', ')}) berjaya dikemaskini.` });
+            showNotification({
+              type: 'success',
+              title: 'Kemaskini Rekod Kebenaran Page Berjaya',
+              message: msg,
+            });
+          } else {
+            showNotification({
+              type: 'error',
+              title: 'Gagal Mengemaskini Rekod',
+              message: `Gagal mengemaskini akaun: ${failedIds.join(', ')}`,
+            });
+          }
+        } finally {
+          setIsSyncingDefaultPages(false);
+        }
+      }
+    );
+  };
+
+  const handleSaveEditAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAdminUser) return;
+    if (!editingAdminUser || isSavingEditAdmin) return;
 
     const allJabs = Object.values(jabatanMap).flat();
     const allJabsCount = allJabs.length;
@@ -1563,39 +1777,119 @@ export const AdminPage: React.FC = () => {
       return;
     }
 
-    const res = updateAdminUser(editingAdminUser.id, {
-      name: editAdminName.trim(),
-      password: trimmedPassword,
-      role: finalLevel === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
-      levelId: finalLevel,
-      pusat: finalLevel === 'SUPER_ADMIN' ? '' : editAdminPusat,
-      jabatan: primaryJabatan,
-      allowedJabatans: finalAllowedJabs,
-      jabatanAccess: finalJabAccess,
-      allowedPages: finalAllowedPages,
-      pageAccess: finalPageAccess,
-    });
-    if (res.success) {
-      const savedId = editingAdminUser.id;
-      const successMsg = `Kemaskini ID "${savedId}" berjaya disimpan.`;
-      setEditingAdminUser(null);
-      setUserActionMsg({
-        type: 'success',
-        text: successMsg,
-      });
-      showNotification({
-        type: 'success',
-        title: 'Kemaskini ID Pengguna Berjaya',
-        message: successMsg,
+    // Detect exact fields updated for clear audit popup notification
+    const updatedChanges: string[] = [];
+    const trimmedName = editAdminName.trim();
+    if (trimmedName !== (editingAdminUser.name || '').trim()) {
+      updatedChanges.push(`Nama Pegawai: "${editingAdminUser.name || '-'}" → "${trimmedName}"`);
+    }
+    const prevLevel =
+      editingAdminUser.levelId || (editingAdminUser.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'URUS_SETIA');
+    if (finalLevel !== prevLevel) {
+      updatedChanges.push(
+        `Level ID: ${getAdminLevelLabel(prevLevel)} → ${getAdminLevelLabel(finalLevel)}`
+      );
+    }
+    if (trimmedPassword !== (editingAdminUser.password || '').trim()) {
+      updatedChanges.push('Kata Laluan: Dikemaskini');
+    }
+    const finalPusatVal = finalLevel === 'SUPER_ADMIN' ? '' : editAdminPusat;
+    if (finalPusatVal !== (editingAdminUser.pusat || '')) {
+      updatedChanges.push(`Pusat: "${editingAdminUser.pusat || '-'}" → "${finalPusatVal || '-'}"`);
+    }
+    const prevJabMap: Record<string, AccessMode> = {};
+    if (editingAdminUser.jabatanAccess && Object.keys(editingAdminUser.jabatanAccess).length > 0) {
+      Object.entries(editingAdminUser.jabatanAccess).forEach(([k, v]) => {
+        if (k === 'SEMUA JABATAN') {
+          allJabs.forEach((aj) => {
+            prevJabMap[aj] = v === 'edit' ? 'edit' : 'view';
+          });
+        } else {
+          prevJabMap[k] = v === 'edit' ? 'edit' : 'view';
+        }
       });
     } else {
-      const errMsg = res.message || 'Gagal mengemaskini maklumat admin.';
-      setEditAdminMsg({ type: 'error', text: errMsg });
-      showNotification({
-        type: 'error',
-        title: 'Gagal Mengemaskini ID Pengguna',
-        message: errMsg,
+      (editingAdminUser.allowedJabatans || []).forEach((j) => {
+        if (j === 'SEMUA JABATAN') {
+          allJabs.forEach((aj) => {
+            prevJabMap[aj] = 'view';
+          });
+        } else if (j && j !== 'TIDAK BERKENAAN') {
+          prevJabMap[j] = 'view';
+        }
       });
+    }
+    if (!isSameAccessMap(prevJabMap, finalJabAccess)) {
+      const jabSummary =
+        finalLevel === 'SUPER_ADMIN'
+          ? 'Semua Jabatan (Edit)'
+          : Object.entries(finalJabAccess)
+              .map(([j, m]) => `${j} (${m === 'edit' ? 'Edit' : 'View'})`)
+              .join(', ') || 'Tiada';
+      updatedChanges.push(`Jabatan Diberi Akses: ${jabSummary}`);
+    }
+    const prevPageMap = getNormalizedUserPageAccess(editingAdminUser);
+    if (!isSameAccessMap(prevPageMap, finalPageAccess)) {
+      const pageSummary =
+        finalLevel === 'SUPER_ADMIN'
+          ? 'Semua Modul (Edit)'
+          : Object.entries(finalPageAccess)
+              .map(([pgKey, m]) => {
+                const label = AVAILABLE_PAGES.find((p) => p.key === pgKey)?.label || pgKey;
+                return `${label} (${m === 'edit' ? 'Edit' : 'View'})`;
+              })
+              .join(', ') || 'Tiada Modul';
+      updatedChanges.push(`Kebenaran View/Papar Page: ${pageSummary}`);
+    }
+
+    setIsSavingEditAdmin(true);
+    try {
+      const res = await updateAdminUser(editingAdminUser.id, {
+        name: trimmedName,
+        password: trimmedPassword,
+        role: finalLevel === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+        levelId: finalLevel,
+        pusat: finalPusatVal,
+        jabatan: primaryJabatan,
+        allowedJabatans: finalAllowedJabs,
+        jabatanAccess: finalJabAccess,
+        allowedPages: finalAllowedPages,
+        pageAccess: finalPageAccess,
+      });
+
+      if (res.success) {
+        const savedId = editingAdminUser.id;
+        const detailLines =
+          updatedChanges.length > 0
+            ? updatedChanges.map((item) => `• ${item}`).join('\n')
+            : '• Tiada perubahan medan dikesan (rekod disegerakkan semula ke pangkalan data)';
+        const shortSummary =
+          updatedChanges.length > 0
+            ? `Kemaskini ID "${savedId}" berjaya disimpan (${updatedChanges.join(' | ')}).`
+            : `Kemaskini ID "${savedId}" berjaya disimpan ke pangkalan data.`;
+        const popupMessage = `Kemaskini ID "${savedId}" (${trimmedName}) berjaya disimpan ke pangkalan data dan paparan.\n\nMaklumat yang dikemaskini:\n${detailLines}`;
+
+        setEditingAdminUser(null);
+        setUserActionMsg({
+          type: 'success',
+          text: shortSummary,
+        });
+        showNotification({
+          type: 'success',
+          title: 'Kemaskini ID Pengguna Berjaya',
+          message: popupMessage,
+        });
+      } else {
+        const errMsg = res.message || 'Gagal mengemaskini maklumat admin.';
+        setEditAdminMsg({ type: 'error', text: errMsg });
+        showNotification({
+          type: 'error',
+          title: 'Gagal Mengemaskini ID Pengguna',
+          message: errMsg,
+        });
+      }
+    } finally {
+      setIsSavingEditAdmin(false);
     }
   };
 
@@ -2898,6 +3192,16 @@ export const AdminPage: React.FC = () => {
                               onChange={(e) => {
                                 const nextLvl = e.target.value as AdminLevelId;
                                 setNewAdminLevelId(nextLvl);
+                                if (
+                                  nextLvl === 'P_PB' ||
+                                  nextLvl === 'URUS_SETIA' ||
+                                  nextLvl === 'KETUA_JABATAN' ||
+                                  nextLvl === 'SUPER_ADMIN'
+                                ) {
+                                  setNewAdminPageAccess(getDefaultPageAccessForLevel(nextLvl));
+                                } else {
+                                  setNewAdminPageAccess({});
+                                }
                                 if (nextLvl === 'KETUA_PUSAT' && newAdminPusat && jabatanMap[newAdminPusat]) {
                                   const map: Record<string, AccessMode> = {};
                                   (jabatanMap[newAdminPusat] || []).forEach((j) => {
@@ -3246,13 +3550,29 @@ export const AdminPage: React.FC = () => {
 
                               {/* 8. KEBENARAN VIEW/PAPAR PAGE (View Only / Edit) * */}
                               <div>
-                                <div className="flex items-center justify-between mb-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
                                   <label className="block font-bold text-slate-700 uppercase tracking-wider text-[11px]">
                                     8. KEBENARAN VIEW/PAPAR PAGE (View Only / Edit) *
                                   </label>
-                                  <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                                    {newAdminAllowedPages.length} Modul
-                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    {(newAdminLevelId === 'P_PB' ||
+                                      newAdminLevelId === 'URUS_SETIA' ||
+                                      newAdminLevelId === 'KETUA_JABATAN') && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setNewAdminPageAccess(getDefaultPageAccessForLevel(newAdminLevelId))
+                                        }
+                                        className="px-2 py-0.5 text-[10px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 rounded border border-indigo-200 cursor-pointer"
+                                        title="Tetapkan semula kepada pilihan lalai Level ID ini"
+                                      >
+                                        Set Lalai Level ID
+                                      </button>
+                                    )}
+                                    <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                                      {newAdminAllowedPages.length} Modul
+                                    </span>
+                                  </div>
                                 </div>
 
                                 <div className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-300 max-h-64 overflow-y-auto">
@@ -3347,7 +3667,25 @@ export const AdminPage: React.FC = () => {
                           Super Admin boleh sunting tahap akses (View Only/Edit), segerakkan akaun ke Firebase Auth, atau padam akaun.
                         </p>
                       </div>
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          disabled={isSyncingDefaultPages}
+                          onClick={handleSyncDefaultPagesByLevel}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                            accountsNeedingDefaultPageSync.length > 0
+                              ? 'text-amber-950 bg-amber-300 hover:bg-amber-400 border border-amber-400'
+                              : 'text-slate-700 bg-white hover:bg-slate-100 border border-slate-300'
+                          }`}
+                          title="Semak dan kemaskini KEBENARAN PAGE lalai bagi akaun P/PB, Urus Setia & Ketua Jabatan"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDefaultPages ? 'animate-spin' : ''}`} />
+                          <span>
+                            {accountsNeedingDefaultPageSync.length > 0
+                              ? `Kemaskini Kebenaran Lalai (${accountsNeedingDefaultPageSync.length})`
+                              : 'Semak Kebenaran Lalai'}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           disabled={isSyncingAuth}
@@ -3373,7 +3711,9 @@ export const AdminPage: React.FC = () => {
                           </span>
                         </button>
                         <span className="text-xs font-semibold px-2.5 py-0.5 bg-slate-100 rounded text-slate-800">
-                          {adminUsers.length} akaun
+                          {hasActiveAdminFilters
+                            ? `${filteredAdminUsers.length} / ${adminUsers.length} akaun`
+                            : `${adminUsers.length} akaun`}
                         </span>
                         <button
                           type="button"
@@ -3403,9 +3743,105 @@ export const AdminPage: React.FC = () => {
                             <th className="py-2.5 px-3 min-w-[180px]">KEBENARAN PAGE</th>
                             <th className="py-2.5 px-3 text-center">TINDAKAN</th>
                           </tr>
+                          {/* Filterable Column Header Row */}
+                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px]">
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <input
+                                type="text"
+                                value={adminFilterId}
+                                onChange={(e) => setAdminFilterId(e.target.value)}
+                                placeholder="Tapis ID..."
+                                className="w-full min-w-[85px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 font-mono"
+                              />
+                            </th>
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <input
+                                type="text"
+                                value={adminFilterName}
+                                onChange={(e) => setAdminFilterName(e.target.value)}
+                                placeholder="Tapis Nama..."
+                                className="w-full min-w-[120px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900"
+                              />
+                            </th>
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <select
+                                value={adminFilterLevel}
+                                onChange={(e) => setAdminFilterLevel(e.target.value)}
+                                className="w-full min-w-[120px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 font-medium"
+                              >
+                                <option value="SEMUA">Semua Level ID</option>
+                                {ADMIN_LEVEL_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </th>
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <select
+                                value={adminFilterStatus}
+                                onChange={(e) => setAdminFilterStatus(e.target.value)}
+                                className="w-full min-w-[90px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 font-medium"
+                              >
+                                <option value="SEMUA">Semua Status</option>
+                                <option value="ACTIVE">Active</option>
+                                <option value="INACTIVE">Inactive</option>
+                              </select>
+                            </th>
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <select
+                                value={adminFilterJabatan}
+                                onChange={(e) => setAdminFilterJabatan(e.target.value)}
+                                className="w-full min-w-[160px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 font-medium"
+                              >
+                                <option value="SEMUA">Semua Jabatan</option>
+                                <option value="TIADA">Tiada Jabatan</option>
+                                {allUniqueJabatansForFilter.map((j) => (
+                                  <option key={j} value={j}>
+                                    {j}
+                                  </option>
+                                ))}
+                              </select>
+                            </th>
+                            <th className="py-1.5 px-2.5 font-normal">
+                              <select
+                                value={adminFilterPage}
+                                onChange={(e) => setAdminFilterPage(e.target.value)}
+                                className="w-full min-w-[160px] px-2 py-1 text-[11px] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 font-medium"
+                              >
+                                <option value="SEMUA">Semua Modul</option>
+                                <option value="TIADA">Tiada Modul Khas</option>
+                                {AVAILABLE_PAGES.map((pg) => (
+                                  <option key={pg.key} value={pg.key}>
+                                    {pg.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </th>
+                            <th className="py-1.5 px-2.5 text-center font-normal">
+                              {hasActiveAdminFilters ? (
+                                <button
+                                  type="button"
+                                  onClick={resetAdminTableFilters}
+                                  className="px-2 py-1 text-[10px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded cursor-pointer whitespace-nowrap"
+                                >
+                                  Reset Penapis
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 italic">Tapisan</span>
+                              )}
+                            </th>
+                          </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-slate-800">
-                          {adminUsers.map((user) => {
+                          {filteredAdminUsers.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
+                                Tiada akaun berdaftar yang sepadan dengan penapis yang dipilih.
+                              </td>
+                            </tr>
+                          ) : (
+                          filteredAdminUsers.map((user) => {
                             const isUserSuper = user.role === 'SUPER_ADMIN' || user.levelId === 'SUPER_ADMIN';
                             const isUserActive = user.isActive !== false;
                             const levelLabel = getAdminLevelLabel(user.levelId, user.role);
@@ -3587,7 +4023,8 @@ export const AdminPage: React.FC = () => {
                                 </td>
                               </tr>
                             );
-                          })}
+                          })
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -3643,7 +4080,18 @@ export const AdminPage: React.FC = () => {
                             <select
                               disabled={editingAdminUser.id.toUpperCase() === 'AMAN'}
                               value={editAdminLevelId}
-                              onChange={(e) => setEditAdminLevelId(e.target.value as AdminLevelId)}
+                              onChange={(e) => {
+                                const nextLvl = e.target.value as AdminLevelId;
+                                setEditAdminLevelId(nextLvl);
+                                if (
+                                  nextLvl === 'P_PB' ||
+                                  nextLvl === 'URUS_SETIA' ||
+                                  nextLvl === 'KETUA_JABATAN' ||
+                                  nextLvl === 'SUPER_ADMIN'
+                                ) {
+                                  setEditAdminPageAccess(getDefaultPageAccessForLevel(nextLvl));
+                                }
+                              }}
                               className="w-full py-2 px-3 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 font-bold disabled:bg-slate-100"
                             >
                               {ADMIN_LEVEL_OPTIONS.map((opt) => (
@@ -3821,9 +4269,25 @@ export const AdminPage: React.FC = () => {
 
                             {/* KEBENARAN VIEW/PAPAR PAGE + View/Edit toggle */}
                             <div className="pt-2 border-t border-slate-200">
-                              <label className="block font-bold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
-                                2. KEBENARAN VIEW/PAPAR PAGE (View Only / Edit):
-                              </label>
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <label className="block font-bold text-slate-700 uppercase tracking-wider text-[11px]">
+                                  2. KEBENARAN VIEW/PAPAR PAGE (View Only / Edit):
+                                </label>
+                                {(editAdminLevelId === 'P_PB' ||
+                                  editAdminLevelId === 'URUS_SETIA' ||
+                                  editAdminLevelId === 'KETUA_JABATAN') && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditAdminPageAccess(getDefaultPageAccessForLevel(editAdminLevelId))
+                                    }
+                                    className="px-2 py-0.5 text-[10px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 rounded border border-indigo-200 cursor-pointer"
+                                    title="Tetapkan pilihan lalai mengikut Level ID ini"
+                                  >
+                                    Set Lalai Level ID
+                                  </button>
+                                )}
+                              </div>
                               <div className="space-y-1 bg-slate-50 p-2.5 rounded border border-slate-200 max-h-48 overflow-y-auto">
                                 {AVAILABLE_PAGES.map((pg) => {
                                   const mode = editAdminPageAccess[pg.key];
@@ -3894,9 +4358,10 @@ export const AdminPage: React.FC = () => {
                           </button>
                           <button
                             type="submit"
-                            className="px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
+                            disabled={isSavingEditAdmin}
+                            className="px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:bg-slate-400 transition-colors shadow-xs cursor-pointer"
                           >
-                            Simpan Kemaskini
+                            {isSavingEditAdmin ? 'Menyimpan...' : 'Simpan Kemaskini'}
                           </button>
                         </div>
                       </form>

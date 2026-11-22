@@ -479,7 +479,7 @@ export const ProgramFormModal: React.FC = () => {
       }
       if (!isSuperAdmin && !canEditProgram(programToEdit)) {
         failValidation(
-          'Akses Ditolak: Hanya Ketua Pusat (Pusat berkaitan), Ketua Jabatan (Jabatan berkaitan), atau Pengurus / Pengurus Bersama (program berkaitan) yang diberi kebenaran Edit sahaja boleh mengemaskini program ini.',
+          'Akses Ditolak: Hanya Ketua Pusat (Pusat berkaitan), Ketua Jabatan (Jabatan berkaitan), atau Pengurus / Pengurus Bersama / Urus Setia (program berkaitan) yang diberi kebenaran Edit sahaja boleh mengemaskini program ini.',
           isEditMode
         );
         return;
