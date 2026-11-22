@@ -17,30 +17,19 @@ import {
   computePusatPoolSummary,
   JabatanFinanceSummary,
 } from '../utils/financeCalculations';
-import * as XLSX from 'xlsx';
 import {
-  Building2,
+  computeProgramStatusKpis,
+  countUniqueRoleOfficers,
+} from '../utils/dashboardAnalytics';
+import {
   Landmark,
-  Users,
-  BarChart3,
-  PieChart,
   Lock,
   ShieldAlert,
   ArrowRight,
-  Download,
   Eye,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
-  Search,
-  ArrowUpDown,
   X,
-  Briefcase,
-  Layers,
-  TrendingUp,
   Wallet,
-  Send,
-  MessageSquare,
   RotateCcw,
   PlusCircle,
   Trash2,
@@ -144,9 +133,6 @@ export const PusatPage: React.FC = () => {
 
   const [selectedPusat, setSelectedPusat] = useState<string>('');
   const [filterTahun, setFilterTahun] = useState<string>(() => String(getCurrentFinanceYear()));
-  const [officerSearch, setOfficerSearch] = useState<string>('');
-  const [officerSortKey, setOfficerSortKey] = useState<'id' | 'nama' | 'jabatan' | 'jawatan' | 'progCount'>('id');
-  const [officerSortDir, setOfficerSortDir] = useState<'asc' | 'desc'>('asc');
 
   const [drillModal, setDrillModal] = useState<{
     title: string;
@@ -196,10 +182,7 @@ export const PusatPage: React.FC = () => {
     s2b: boolean;
     s2c: boolean;
     chat: boolean;
-    s3: boolean;
     s4: boolean;
-    s5: boolean;
-    s6: boolean;
   }>({
     dashboardPusat: true,
     peruntukanPusat: false,
@@ -207,10 +190,7 @@ export const PusatPage: React.FC = () => {
     s2b: false,
     s2c: false,
     chat: false,
-    s3: false,
     s4: false,
-    s5: false,
-    s6: false,
   });
 
   const toggleSection = (key: keyof typeof expandedSections) => {
@@ -307,6 +287,15 @@ export const PusatPage: React.FC = () => {
     return Array.from(set);
   }, [selectedPusat, jabatanMap, pusatPrograms, pegawaiList]);
 
+  // Strictly Master Data Jabatans for selectedPusat (used for Blue Agihan flashcards)
+  const masterJabatansForPusat = useMemo(
+    () =>
+      (jabatanMap[selectedPusat] || []).filter(
+        (j) => j && j !== 'SEMUA JABATAN' && j !== 'TIDAK BERKENAAN'
+      ),
+    [jabatanMap, selectedPusat]
+  );
+
   // Officers under selectedPusat (plus any officer assigned on pusatPrograms)
   const pusatOfficers = useMemo(() => {
     if (!selectedPusat) return [];
@@ -339,72 +328,6 @@ export const PusatPage: React.FC = () => {
     });
     return Array.from(byId.values());
   }, [pegawaiList, selectedPusat, jabatansUnderPusat, pusatPrograms]);
-
-  // Officer program stats under Pusat
-  const officerProgramMap = useMemo(() => {
-    const map: Record<string, { all: ProgramItem[]; peruntukan: number }> = {};
-    pusatOfficers.forEach((pg) => {
-      const idNorm = (pg.id || '').trim().toUpperCase();
-      const namaNorm = (pg.nama || '').trim().toUpperCase();
-      const matched = deduplicateProgramsByCode(
-        pusatPrograms.filter((p) => {
-          const pId = (p.pengurusId || '').trim().toUpperCase();
-          const pNama = (p.pengurusNama || '').trim().toUpperCase();
-          const pbId = (p.pengurusBersamaId || '').trim().toUpperCase();
-          const pbNama = (p.pengurusBersamaNama || '').trim().toUpperCase();
-          return (
-            (idNorm && (pId === idNorm || pbId === idNorm)) ||
-            (namaNorm && (pNama === namaNorm || pbNama === namaNorm))
-          );
-        })
-      );
-      const peruntukan = getProgramFinanceAggregate(matched, true).diagihkan.total;
-      map[pg.id] = { all: matched, peruntukan };
-    });
-    return map;
-  }, [pusatOfficers, pusatPrograms]);
-
-  const filteredSortedOfficers = useMemo(() => {
-    let list = [...pusatOfficers];
-    if (officerSearch.trim()) {
-      const q = officerSearch.toLowerCase();
-      list = list.filter(
-        (pg) =>
-          (pg.id && pg.id.toLowerCase().includes(q)) ||
-          (pg.nama && pg.nama.toLowerCase().includes(q)) ||
-          (pg.jawatan && pg.jawatan.toLowerCase().includes(q)) ||
-          (pg.jabatan && pg.jabatan.toLowerCase().includes(q)) ||
-          (pg.emel && pg.emel.toLowerCase().includes(q))
-      );
-    }
-
-    list.sort((a, b) => {
-      if (officerSortKey === 'progCount') {
-        const cA = officerProgramMap[a.id]?.all.length || 0;
-        const cB = officerProgramMap[b.id]?.all.length || 0;
-        return officerSortDir === 'asc' ? cA - cB : cB - cA;
-      }
-      if (officerSortKey === 'id') {
-        const nA = parseInt((a.id || '').replace(/\D/g, ''), 10) || 0;
-        const nB = parseInt((b.id || '').replace(/\D/g, ''), 10) || 0;
-        return officerSortDir === 'asc' ? nA - nB : nB - nA;
-      }
-      const vA = (a[officerSortKey] || '').toString();
-      const vB = (b[officerSortKey] || '').toString();
-      const cmp = vA.localeCompare(vB, undefined, { numeric: true, sensitivity: 'base' });
-      return officerSortDir === 'asc' ? cmp : -cmp;
-    });
-    return list;
-  }, [pusatOfficers, officerSearch, officerSortKey, officerSortDir, officerProgramMap]);
-
-  const toggleOfficerSort = (key: 'id' | 'nama' | 'jabatan' | 'jawatan' | 'progCount') => {
-    if (officerSortKey === key) {
-      setOfficerSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setOfficerSortKey(key);
-      setOfficerSortDir('asc');
-    }
-  };
 
   // Per-Jabatan aggregated metrics + OS Breakdown Summary
   const jabatanMetricsList: JabatanMetrics[] = useMemo(() => {
@@ -788,87 +711,27 @@ export const PusatPage: React.FC = () => {
     setChatText('');
   };
 
-  // Pusat Grand Totals
-  const pusatTotals = useMemo(() => {
-    return jabatanMetricsList.reduce(
-      (acc, j) => ({
-        totalPrograms: acc.totalPrograms + j.totalPrograms,
-        selesai: acc.selesai + j.selesai,
-        dalamTindakan: acc.dalamTindakan + j.dalamTindakan,
-        tanggung: acc.tanggung + j.tanggung,
-        belum: acc.belum + j.belum,
-        batal: acc.batal + j.batal,
-        peserta: acc.peserta + j.peserta,
-        hari: acc.hari + j.hari,
-        peruntukan: acc.peruntukan + j.peruntukan,
-        belanja: acc.belanja + j.belanja,
-        penjimatan: acc.penjimatan + j.penjimatan,
-      }),
-      {
-        totalPrograms: 0,
-        selesai: 0,
-        dalamTindakan: 0,
-        tanggung: 0,
-        belum: 0,
-        batal: 0,
-        peserta: 0,
-        hari: 0,
-        peruntukan: 0,
-        belanja: 0,
-        penjimatan: 0,
-      }
-    );
-  }, [jabatanMetricsList]);
+  const pusatStatusKpis = useMemo(
+    () => computeProgramStatusKpis(pusatPrograms),
+    [pusatPrograms]
+  );
 
-  const maxJabProg = useMemo(
-    () => Math.max(1, ...jabatanMetricsList.map((j) => j.totalPrograms)),
-    [jabatanMetricsList]
+  const pusatRoleOfficerCounts = useMemo(
+    () => countUniqueRoleOfficers(pusatPrograms, pegawaiList),
+    [pusatPrograms, pegawaiList]
   );
-  const maxJabBudget = useMemo(
-    () => Math.max(1, ...jabatanMetricsList.map((j) => Math.max(j.peruntukan, j.belanja))),
-    [jabatanMetricsList]
-  );
-  const maxJabPeserta = useMemo(
-    () => Math.max(1, ...jabatanMetricsList.map((j) => j.peserta)),
+
+  const pusatBakiTerkiniTotal = useMemo(
+    () => jabatanMetricsList.reduce((sum, jm) => sum + jm.finSummary.jumlahBakiTerkini.total, 0),
     [jabatanMetricsList]
   );
 
-  const handleExportRumusanPusat = () => {
-    const rows = jabatanMetricsList.map((j, idx) => ({
-      Bil: idx + 1,
-      'Nama Jabatan': j.jabatan,
-      'Bil. Pegawai': j.pegawaiCount,
-      'Jumlah Program': j.totalPrograms,
-      Selesai: j.selesai,
-      'Dalam Tindakan': j.dalamTindakan,
-      Tanggung: j.tanggung,
-      'Belum Tindakan': j.belum,
-      Batal: j.batal,
-      'Jumlah Peserta': j.peserta,
-      'Jumlah Hari': j.hari,
-      'Peruntukan Diagihkan (RM)': j.peruntukan,
-      'Belanja Sebenar (RM)': j.belanja,
-      'Penjimatan (RM)': j.penjimatan,
-      'Kadar Selesai (%)': `${j.successRate}%`,
-    }));
+  const pusatPenjimatanTotal = useMemo(
+    () => jabatanMetricsList.reduce((sum, jm) => sum + jm.finSummary.bakiPenjimatan.total, 0),
+    [jabatanMetricsList]
+  );
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Rumusan Jabatan');
-    XLSX.writeFile(
-      wb,
-      `RUMUSAN_PUSAT_${(selectedPusat || 'IAB').replace(/[^A-Z0-9]/gi, '_').slice(0, 30)}_${new Date()
-        .toISOString()
-        .slice(0, 10)}.xlsx`
-    );
-    logActivity({
-      action_type: 'EXPORT',
-      module_name: 'Page Pusat',
-      activity_description: `Exported Pusat "${selectedPusat || 'IAB'}" summary to Excel`,
-      record_id: selectedPusat || 'IAB',
-      status: 'SUCCESS',
-    });
-  };
+  const pusatBelanjaSebenarCard = peruntukanDiluluskan - pusatPool.bakiPusatUntukAgihan.total;
 
   if (!canAccess) {
     return (
@@ -987,50 +850,299 @@ export const PusatPage: React.FC = () => {
           </div>
         </div>
 
-        {/* KPI Ringkas Pusat */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 pt-4 border-t border-slate-800">
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Jabatan</span>
-            <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
-              {jabatansUnderPusat.length}
+        {/* KPI Ringkas Pusat · Dikelompokkan & Diasingkan Mengikut Warna Font */}
+        <div className="pt-4 border-t border-slate-800 space-y-4">
+          {/* Kumpulan 1: Jabatan & Pegawai (Warna Font Hijau) */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-400/90 block">
+              Ringkasan Jabatan &amp; Pegawai Pusat
             </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Jabatan
+                </span>
+                <span className="text-lg font-black text-emerald-400 tabular-nums mt-0.5 block">
+                  {jabatansUnderPusat.length}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Pegawai Keseluruhan
+                </span>
+                <span className="text-lg font-black text-emerald-400 tabular-nums mt-0.5 block">
+                  {pusatOfficers.length}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Bil. Pegawai (Pengurus)
+                </span>
+                <span className="text-lg font-black text-emerald-400 tabular-nums mt-0.5 block">
+                  {pusatRoleOfficerCounts.pengurus}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Bil. Pegawai (Pengurus Bersama)
+                </span>
+                <span className="text-lg font-black text-emerald-400 tabular-nums mt-0.5 block">
+                  {pusatRoleOfficerCounts.pengurusBersama}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-emerald-500/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Bil. Pegawai (Urus Setia)
+                </span>
+                <span className="text-lg font-black text-emerald-400 tabular-nums mt-0.5 block">
+                  {pusatRoleOfficerCounts.urusSetia}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Pegawai</span>
-            <span className="text-lg font-black text-cyan-300 tabular-nums mt-0.5 block">
-              {pusatOfficers.length}
+
+          {/* Kumpulan 2: Program Pusat & Mengikut Jabatan (Warna Font Putih) */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-300 block">
+              Ringkasan Program Pusat
             </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Jumlah Program Pusat · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.total} program (${filterTahun === 'SEMUA' ? 'Semua Tahun' : `Tahun ${filterTahun}`})`,
+                    items: pusatPrograms,
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Program Pusat
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.total}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Program Selesai · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.selesai} program`,
+                    items: pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'SELESAI'),
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Program Selesai
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.selesai}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Program Tanggung · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.tanggung} program`,
+                    items: pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'TANGGUNG'),
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Program Tanggung
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.tanggung}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Program Dalam Tindakan · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.dalamTindakan} program`,
+                    items: pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'DALAM TINDAKAN'),
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Program Dalam Tindakan
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.dalamTindakan}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Program Belum Ambil Tindakan · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.belum} program`,
+                    items: pusatPrograms.filter((p) => {
+                      const st = (p.statusProgram || '').trim().toUpperCase();
+                      return !['SELESAI', 'TANGGUNG', 'DALAM TINDAKAN', 'BATAL'].includes(st);
+                    }),
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Program Belum Ambil Tindakan
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.belum}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrillModal({
+                    title: `Program Batal · ${selectedPusat}`,
+                    subtitle: `${pusatStatusKpis.batal} program`,
+                    items: pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'BATAL'),
+                  })
+                }
+                className="text-left bg-slate-800/80 border border-slate-600/80 hover:border-white/60 rounded-xl p-3 transition-colors cursor-pointer"
+              >
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Program Batal
+                </span>
+                <span className="text-lg font-black text-white tabular-nums mt-0.5 block">
+                  {pusatStatusKpis.batal}
+                </span>
+              </button>
+            </div>
+
+            {jabatanMetricsList.length > 0 && (
+              <div className="bg-slate-800/80 border border-slate-600/80 rounded-xl p-3 space-y-2">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Program ikut Jabatan
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {jabatanMetricsList.map((jm) => (
+                    <button
+                      key={jm.jabatan}
+                      type="button"
+                      onClick={() =>
+                        setDrillModal({
+                          title: `${jm.jabatan} · ${selectedPusat}`,
+                          subtitle: `${jm.totalPrograms} program`,
+                          items: jm.programs,
+                        })
+                      }
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-700 hover:border-white/60 text-left transition-colors cursor-pointer"
+                    >
+                      <span className="text-[11px] font-semibold text-white uppercase truncate">
+                        {jm.jabatan}
+                      </span>
+                      <span className="text-sm font-black text-white font-mono tabular-nums shrink-0">
+                        {jm.totalPrograms}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Jumlah Program</span>
-            <span className="text-lg font-black text-blue-300 tabular-nums mt-0.5 block">
-              {pusatTotals.totalPrograms}
+
+          {/* Kumpulan 3: Kewangan Pusat (Warna Font Kuning) */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300/90 block">
+              Ringkasan Kewangan Pusat
             </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Peruntukan Diluluskan
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(peruntukanDiluluskan)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Peruntukan Diagihkan
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatPool.jumlahDiagihkanKeJabatan.total)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Jumlah Peruntukan Ditarik
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatPool.jumlahDitarikDariJabatan.total)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Baki Tersedia Utk Agihan
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatPool.bakiPusatUntukAgihan.total)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Belanja Sebenar
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatBelanjaSebenarCard)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Baki Terkini
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatBakiTerkiniTotal)}
+                </span>
+              </div>
+              <div className="bg-slate-800/80 border border-amber-400/30 rounded-xl p-3">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Penjimatan
+                </span>
+                <span className="text-sm font-black text-amber-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                  {formatRMWithPrefix(pusatPenjimatanTotal)}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="bg-slate-800/80 border border-blue-500/40 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-blue-300 block">Peruntukan Diluluskan</span>
-            <span className="text-sm font-black text-blue-200 tabular-nums mt-1 block">
-              {formatRMWithPrefix(peruntukanDiluluskan)}
-            </span>
-          </div>
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Peruntukan Diagihkan</span>
-            <span className="text-sm font-black text-amber-300 tabular-nums mt-1 block">
-              {formatRMWithPrefix(pusatTotals.peruntukan)}
-            </span>
-          </div>
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Belanja</span>
-            <span className="text-sm font-black text-emerald-300 tabular-nums mt-1 block">
-              {formatRMWithPrefix(pusatTotals.belanja)}
-            </span>
-          </div>
-          <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block">Penjimatan</span>
-            <span className="text-sm font-black text-teal-300 tabular-nums mt-1 block">
-              {formatRMWithPrefix(pusatTotals.penjimatan)}
-            </span>
-          </div>
+
+          {/* Kumpulan 4: Agihan Mengikut Jabatan Master Data (Warna Font Biru) */}
+          {masterJabatansForPusat.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-sky-300/90 block">
+                Agihan Mengikut Jabatan (Data Induk)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {masterJabatansForPusat.map((jab) => {
+                  const agihanTotal = agihanMatrix.totalsByJab[jab]?.total ?? 0;
+                  return (
+                    <div
+                      key={jab}
+                      className="bg-slate-800/80 border border-sky-400/30 rounded-xl p-3"
+                    >
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block leading-snug">
+                        Agihan {jab}
+                      </span>
+                      <span className="text-sm font-black text-sky-300 font-mono tabular-nums mt-1 block whitespace-nowrap">
+                        {formatRMWithPrefix(agihanTotal)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1072,7 +1184,7 @@ export const PusatPage: React.FC = () => {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-              Peruntukan Diluluskan Pusat · Pecahan OS (Page Peruntukan)
+              3. Peruntukan Diluluskan Pusat · Pecahan OS (Page Peruntukan)
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
               Peruntukan Diluluskan Mengikut Pecahan OS ({selectedPusat || '-'})
@@ -1164,7 +1276,7 @@ export const PusatPage: React.FC = () => {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-              2. Senarai Jabatan &amp; Pecahan OS Kewangan
+              4. Senarai Jabatan &amp; Pecahan OS Kewangan
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
               Nama-Nama Jabatan di Bawah {selectedPusat}
@@ -1502,7 +1614,7 @@ export const PusatPage: React.FC = () => {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-              2B. Agihan Kepada Jabatan Mengikut OS
+              5. Agihan Kepada Jabatan Mengikut OS
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
               Pengurusan Agihan Peruntukan Pusat ke Jabatan ({effectiveAgihanYear})
@@ -1788,7 +1900,7 @@ export const PusatPage: React.FC = () => {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-              2C. Rekod Agihan Kepada Jabatan Mengikut Pecahan OS
+              6. Rekod Agihan Kepada Jabatan Mengikut Pecahan OS
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
               Rekod Agihan Kepada Setiap Jabatan Oleh Ketua Pusat ({filterTahun === 'SEMUA' ? 'Semua Tahun' : filterTahun})
@@ -1948,6 +2060,7 @@ export const PusatPage: React.FC = () => {
       {canUsePusatJabatanChat && (
         <PusatJabatanChatSection
           mode="pusat"
+          sectionNumber="7."
           isExpanded={expandedSections.chat}
           onToggleExpand={() => toggleSection('chat')}
           title="Komunikasi Baki, Penarikan & Pemulangan Peruntukan"
@@ -1971,152 +2084,7 @@ export const PusatPage: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* 3. PEGAWAI-PEGAWAI DI BAWAH PUSAT                                 */}
-      {/* ================================================================= */}
-      <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => toggleSection('s3')}
-          className="w-full px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-        >
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-700">
-              3. Direktori Pegawai Pusat
-            </span>
-            <h3 className="text-base font-bold text-slate-900 mt-0.5">
-              Pegawai-Pegawai di Bawah {selectedPusat} ({filteredSortedOfficers.length} Orang)
-            </h3>
-          </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 self-end sm:self-center">
-            <span>{expandedSections.s3 ? 'Sembunyi' : 'Papar'}</span>
-            {expandedSections.s3 ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </span>
-        </button>
-
-        {expandedSections.s3 && (
-          <div className="px-6 pb-6 pt-4 border-t border-slate-100 space-y-4">
-            <div className="flex justify-end">
-              <div className="relative w-full md:w-72">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={officerSearch}
-                  onChange={(e) => setOfficerSearch(e.target.value)}
-                  placeholder="Cari ID, nama, jawatan, jabatan..."
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
-                    <th className="py-2.5 px-3 w-10 text-center">BIL</th>
-                    <th
-                      onClick={() => toggleOfficerSort('id')}
-                      className="py-2.5 px-3 cursor-pointer hover:bg-slate-200/70 select-none"
-                    >
-                      <div className="flex items-center gap-1">
-                        <span>ID</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => toggleOfficerSort('nama')}
-                      className="py-2.5 px-3 cursor-pointer hover:bg-slate-200/70 select-none"
-                    >
-                      <div className="flex items-center gap-1">
-                        <span>NAMA PEGAWAI</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => toggleOfficerSort('jawatan')}
-                      className="py-2.5 px-3 cursor-pointer hover:bg-slate-200/70 select-none"
-                    >
-                      <div className="flex items-center gap-1">
-                        <span>JAWATAN</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => toggleOfficerSort('jabatan')}
-                      className="py-2.5 px-3 cursor-pointer hover:bg-slate-200/70 select-none"
-                    >
-                      <div className="flex items-center gap-1">
-                        <span>JABATAN</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th className="py-2.5 px-3">EMEL &amp; NO. HP</th>
-                    <th
-                      onClick={() => toggleOfficerSort('progCount')}
-                      className="py-2.5 px-3 text-center cursor-pointer hover:bg-slate-200/70 select-none"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        <span>PROGRAM</span>
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th className="py-2.5 px-3 text-right">PERUNTUKAN DIAGIHKAN (RM)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredSortedOfficers.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-400">
-                        Tiada pegawai ditemui di bawah pusat ini.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredSortedOfficers.map((pg, idx) => {
-                      const info = officerProgramMap[pg.id] || { all: [], peruntukan: 0 };
-                      return (
-                        <tr key={pg.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-2.5 px-3 text-center font-mono text-slate-500">{idx + 1}.</td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-800 whitespace-nowrap">
-                            {pg.id}
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900 uppercase">{pg.nama}</td>
-                          <td className="py-2.5 px-3 text-slate-700 font-medium">{pg.jawatan || '-'}</td>
-                          <td className="py-2.5 px-3 text-slate-700">{pg.jabatan || '-'}</td>
-                          <td className="py-2.5 px-3 text-[11px] text-slate-600">
-                            <div>{pg.emel || '-'}</div>
-                            <div className="text-slate-400 font-mono">{pg.noHp || '-'}</div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDrillModal({
-                                  title: pg.nama,
-                                  subtitle: `${info.all.length} Program Diurus (${pg.jabatan || selectedPusat})`,
-                                  items: info.all,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold tabular-nums cursor-pointer"
-                            >
-                              <span>{info.all.length}</span>
-                              <Eye className="w-3 h-3" />
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                            {formatRM(info.peruntukan)}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* ================================================================= */}
-      {/* 4. VISUALISASI DAN INFOGRAFIK SETIAP JABATAN                      */}
+      {/* VISUALISASI DAN INFOGRAFIK SETIAP JABATAN                         */}
       {/* ================================================================= */}
       <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         <button
@@ -2126,7 +2094,7 @@ export const PusatPage: React.FC = () => {
         >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-              4. Visualisasi &amp; Infografik Jabatan
+              {canUsePusatJabatanChat ? '8.' : '7.'} Visualisasi &amp; Infografik Jabatan
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
               Kad Infografik Prestasi &amp; Kewangan Setiap Jabatan
@@ -2234,258 +2202,6 @@ export const PusatPage: React.FC = () => {
               </div>
             );
           })}
-        </div>
-          </div>
-        )}
-      </section>
-
-      {/* ================================================================= */}
-      {/* 5. VISUALISASI COMPARISON SETIAP JABATAN                          */}
-      {/* ================================================================= */}
-      <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => toggleSection('s5')}
-          className="w-full px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-        >
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700">
-              5. Visualisasi Perbandingan Jabatan
-            </span>
-            <h3 className="text-base font-bold text-slate-900 mt-0.5">
-              Perbandingan Prestasi, Kewangan &amp; Impak Antara Jabatan
-            </h3>
-          </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 self-end sm:self-center">
-            <span>{expandedSections.s5 ? 'Sembunyi' : 'Papar'}</span>
-            {expandedSections.s5 ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </span>
-        </button>
-
-        {expandedSections.s5 && (
-          <div className="px-6 pb-6 pt-4 border-t border-slate-100 space-y-6">
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Chart A: Program Count Comparison */}
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
-            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-blue-600" />
-              <span>Perbandingan Bilangan Program Mengikut Jabatan</span>
-            </h4>
-            <div className="space-y-3 pt-1">
-              {jabatanMetricsList.map((jm) => {
-                const widthPct = (jm.totalPrograms / maxJabProg) * 100;
-                const sPct = jm.totalPrograms > 0 ? (jm.selesai / jm.totalPrograms) * 100 : 0;
-                return (
-                  <div key={jm.jabatan} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-slate-800 truncate pr-2">{jm.jabatan}</span>
-                      <span className="font-mono font-bold text-slate-900 shrink-0">
-                        {jm.totalPrograms} ({jm.selesai} Selesai)
-                      </span>
-                    </div>
-                    <div className="h-3 w-full bg-slate-200 rounded-md overflow-hidden">
-                      <div
-                        style={{ width: `${widthPct}%` }}
-                        className="h-full bg-blue-500 rounded-md flex overflow-hidden"
-                      >
-                        <div style={{ width: `${sPct}%` }} className="h-full bg-emerald-500" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex items-center gap-4 text-[10px] text-slate-500 pt-2 border-t border-slate-200">
-              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 bg-emerald-500 rounded-xs" /> Selesai</span>
-              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 bg-blue-500 rounded-xs" /> Status Lain</span>
-            </div>
-          </div>
-
-          {/* Chart B: Financial Comparison (Peruntukan vs Belanja) */}
-          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
-            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <TrendingUp className="w-4 h-4 text-emerald-600" />
-              <span>Perbandingan Peruntukan Diagihkan vs Belanja (RM)</span>
-            </h4>
-            <div className="space-y-3 pt-1">
-              {jabatanMetricsList.map((jm) => {
-                const pW = (jm.peruntukan / maxJabBudget) * 100;
-                const bW = (jm.belanja / maxJabBudget) * 100;
-                return (
-                  <div key={jm.jabatan} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-slate-800 truncate pr-2">{jm.jabatan}</span>
-                      <span className="font-mono text-[10px] text-slate-700 shrink-0">
-                        {formatRMWithPrefix(jm.peruntukan)} / <strong className="text-emerald-700">{formatRMWithPrefix(jm.belanja)}</strong>
-                      </span>
-                    </div>
-                    <div className="space-y-1">
-                      <div className="h-2 w-full bg-slate-200 rounded overflow-hidden">
-                        <div style={{ width: `${pW}%` }} className="h-full bg-amber-500 rounded" title="Peruntukan" />
-                      </div>
-                      <div className="h-2 w-full bg-slate-200 rounded overflow-hidden">
-                        <div style={{ width: `${bW}%` }} className="h-full bg-emerald-600 rounded" title="Belanja Sebenar" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex items-center gap-4 text-[10px] text-slate-500 pt-2 border-t border-slate-200">
-              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 bg-amber-500 rounded-xs" /> Peruntukan Diagihkan (BK65)</span>
-              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 bg-emerald-600 rounded-xs" /> Belanja</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Chart C: Participants & Success Rate Comparison */}
-        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
-          <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-purple-600" />
-            <span>Perbandingan Bilangan Peserta &amp; Kadar Selesai Mengikut Jabatan</span>
-          </h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {jabatanMetricsList.map((jm) => (
-              <div key={jm.jabatan} className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-slate-800 truncate pr-2">{jm.jabatan}</span>
-                  <span className="font-mono font-bold text-purple-700 shrink-0">
-                    {formatNumber(jm.peserta)} Peserta · {jm.successRate}% Selesai
-                  </span>
-                </div>
-                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    style={{ width: `${(jm.peserta / maxJabPeserta) * 100}%` }}
-                    className="h-full bg-purple-600 rounded-full"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-          </div>
-        )}
-      </section>
-
-      {/* ================================================================= */}
-      {/* 6. RUMUSAN SETIAP JABATAN MENGIKUT STATUS PROGRAM & PERUNTUKAN    */}
-      {/* ================================================================= */}
-      <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => toggleSection('s6')}
-          className="w-full px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-        >
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-              6. Rumusan Jabatan
-            </span>
-            <h3 className="text-base font-bold text-slate-900 mt-0.5">
-              Rumusan Setiap Jabatan Mengikut Status Program, Peruntukan &amp; Sebagainya
-            </h3>
-          </div>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 self-end sm:self-center">
-            <span>{expandedSections.s6 ? 'Sembunyi' : 'Papar'}</span>
-            {expandedSections.s6 ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </span>
-        </button>
-
-        {expandedSections.s6 && (
-          <div className="px-6 pb-6 pt-4 border-t border-slate-100 space-y-4">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={handleExportRumusanPusat}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Eksport Rumusan Excel</span>
-              </button>
-            </div>
-
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-900 text-white font-bold uppercase tracking-wider text-[10px]">
-                <th className="py-3 px-3 text-center">BIL</th>
-                <th className="py-3 px-3 min-w-[200px]">NAMA JABATAN</th>
-                <th className="py-3 px-2 text-center">PEGAWAI</th>
-                <th className="py-3 px-2 text-center">PROGRAM</th>
-                <th className="py-3 px-2 text-center text-emerald-300">SELESAI</th>
-                <th className="py-3 px-2 text-center text-blue-300">TINDAKAN</th>
-                <th className="py-3 px-2 text-center text-amber-300">TANGGUNG</th>
-                <th className="py-3 px-2 text-center text-slate-300">BELUM</th>
-                <th className="py-3 px-2 text-center text-rose-300">BATAL</th>
-                <th className="py-3 px-2 text-right">PESERTA</th>
-                <th className="py-3 px-2 text-right">HARI</th>
-                <th className="py-3 px-3 text-right">PERUNTUKAN DIAGIHKAN (RM)</th>
-                <th className="py-3 px-3 text-right">BELANJA (RM)</th>
-                <th className="py-3 px-3 text-right">PENJIMATAN (RM)</th>
-                <th className="py-3 px-3 text-center">% SELESAI</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {jabatanMetricsList.map((jm, idx) => (
-                <tr key={jm.jabatan} className="hover:bg-slate-50 transition-colors">
-                  <td className="py-3 px-3 text-center font-mono text-slate-500">{idx + 1}.</td>
-                  <td className="py-3 px-3 font-bold text-slate-900 uppercase">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDrillModal({
-                          title: jm.jabatan,
-                          subtitle: `${jm.totalPrograms} Program`,
-                          items: jm.programs,
-                        })
-                      }
-                      className="text-left hover:text-blue-700 hover:underline cursor-pointer"
-                    >
-                      {jm.jabatan}
-                    </button>
-                  </td>
-                  <td className="py-3 px-2 text-center font-mono">{jm.pegawaiCount}</td>
-                  <td className="py-3 px-2 text-center font-mono font-bold text-slate-900">{jm.totalPrograms}</td>
-                  <td className="py-3 px-2 text-center font-mono font-bold text-emerald-700">{jm.selesai}</td>
-                  <td className="py-3 px-2 text-center font-mono text-blue-700">{jm.dalamTindakan}</td>
-                  <td className="py-3 px-2 text-center font-mono text-amber-700">{jm.tanggung}</td>
-                  <td className="py-3 px-2 text-center font-mono text-slate-600">{jm.belum}</td>
-                  <td className="py-3 px-2 text-center font-mono text-rose-700">{jm.batal}</td>
-                  <td className="py-3 px-2 text-right font-mono">{formatNumber(jm.peserta)}</td>
-                  <td className="py-3 px-2 text-right font-mono">{formatNumber(jm.hari)}</td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">{formatRM(jm.peruntukan)}</td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-emerald-700">{formatRM(jm.belanja)}</td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-amber-700">{formatRM(jm.penjimatan)}</td>
-                  <td className="py-3 px-3 text-center font-mono font-bold text-slate-900">{jm.successRate}%</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300 text-xs">
-                <td colSpan={2} className="py-3.5 px-3 text-right uppercase">
-                  JUMLAH KESELURUHAN PUSAT:
-                </td>
-                <td className="py-3.5 px-2 text-center font-mono">{pusatOfficers.length}</td>
-                <td className="py-3.5 px-2 text-center font-mono">{pusatTotals.totalPrograms}</td>
-                <td className="py-3.5 px-2 text-center font-mono text-emerald-700">{pusatTotals.selesai}</td>
-                <td className="py-3.5 px-2 text-center font-mono text-blue-700">{pusatTotals.dalamTindakan}</td>
-                <td className="py-3.5 px-2 text-center font-mono text-amber-700">{pusatTotals.tanggung}</td>
-                <td className="py-3.5 px-2 text-center font-mono">{pusatTotals.belum}</td>
-                <td className="py-3.5 px-2 text-center font-mono text-rose-700">{pusatTotals.batal}</td>
-                <td className="py-3.5 px-2 text-right font-mono">{formatNumber(pusatTotals.peserta)}</td>
-                <td className="py-3.5 px-2 text-right font-mono">{formatNumber(pusatTotals.hari)}</td>
-                <td className="py-3.5 px-3 text-right font-mono">{formatRMWithPrefix(pusatTotals.peruntukan)}</td>
-                <td className="py-3.5 px-3 text-right font-mono text-emerald-800">{formatRMWithPrefix(pusatTotals.belanja)}</td>
-                <td className="py-3.5 px-3 text-right font-mono text-amber-800">{formatRMWithPrefix(pusatTotals.penjimatan)}</td>
-                <td className="py-3.5 px-3 text-center font-mono">
-                  {pusatTotals.totalPrograms - pusatTotals.batal > 0
-                    ? Math.round((pusatTotals.selesai / (pusatTotals.totalPrograms - pusatTotals.batal)) * 100)
-                    : 0}
-                  %
-                </td>
-              </tr>
-            </tfoot>
-          </table>
         </div>
           </div>
         )}

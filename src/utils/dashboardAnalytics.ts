@@ -215,6 +215,53 @@ export const computeOfficerInvolvementList = (
   });
 };
 
+export interface UniqueRoleOfficerCounts {
+  pengurus: number;
+  pengurusBersama: number;
+  urusSetia: number;
+}
+
+export const countUniqueRoleOfficers = (
+  scopedPrograms: ProgramItem[],
+  allPegawaiList: Pegawai[]
+): UniqueRoleOfficerCounts => {
+  const uniquePrograms = deduplicateProgramsByCode(scopedPrograms);
+  const pengurusSet = new Set<string>();
+  const bersamaSet = new Set<string>();
+  const urusSetiaSet = new Set<string>();
+
+  const resolvePersonKey = (idVal?: string, nameVal?: string): string | null => {
+    const idNorm = (idVal || '').trim().toUpperCase();
+    const nmNorm = (nameVal || '').trim().toUpperCase();
+    const cleanId = idNorm && idNorm !== '-' && idNorm !== 'TIDAK BERKENAAN' ? idNorm : '';
+    const cleanNm = nmNorm && nmNorm !== '-' && nmNorm !== 'TIDAK BERKENAAN' ? nmNorm : '';
+    if (!cleanId && !cleanNm) return null;
+
+    const matchedPg = allPegawaiList.find((pg) => matchesPegawaiOnField(pg, cleanId, cleanNm));
+    if (matchedPg) {
+      return `PG:${(matchedPg.id || matchedPg.nama).trim().toUpperCase()}`;
+    }
+    return `RAW:${cleanNm || cleanId}`;
+  };
+
+  uniquePrograms.forEach((p) => {
+    const pKey = resolvePersonKey(p.pengurusId, p.pengurusNama);
+    if (pKey) pengurusSet.add(pKey);
+
+    const pbKey = resolvePersonKey(p.pengurusBersamaId, p.pengurusBersamaNama);
+    if (pbKey) bersamaSet.add(pbKey);
+
+    const usKey = resolvePersonKey(p.urusSetiaId, p.urusSetiaNama);
+    if (usKey) urusSetiaSet.add(usKey);
+  });
+
+  return {
+    pengurus: pengurusSet.size,
+    pengurusBersama: bersamaSet.size,
+    urusSetia: urusSetiaSet.size,
+  };
+};
+
 export interface NearOrOverdueItem {
   program: ProgramItem;
   kind: 'MELEPASI' | 'HAMPIR';

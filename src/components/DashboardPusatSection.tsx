@@ -101,11 +101,6 @@ export const DashboardPusatSection: React.FC<DashboardPusatSectionProps> = ({
     [pusatPrograms, pusatOfficers, allPegawaiList]
   );
 
-  const activeOfficersCount = useMemo(
-    () => officerInvolvements.filter((o) => o.totalUniquePrograms > 0).length,
-    [officerInvolvements]
-  );
-
   const byJabatan = useMemo(() => {
     const map = new Map<string, ProgramItem[]>();
     jabatansUnderPusat.forEach((j) => map.set(j, []));
@@ -727,107 +722,6 @@ export const DashboardPusatSection: React.FC<DashboardPusatSectionProps> = ({
     },
   ];
 
-  // 9 Dynamic KPI Cards
-  const kpiCards = [
-    {
-      label: 'Jumlah Keseluruhan Program',
-      value: statusKpis.total,
-      accent: 'text-slate-900',
-      sub: 'Kod program unik Pusat',
-      onClick: () =>
-        onDrillDown(
-          `Semua Program · ${selectedPusat}`,
-          `${statusKpis.total} program (${filterTahun === 'SEMUA' ? 'Semua Tahun' : `Tahun ${filterTahun}`})`,
-          pusatPrograms
-        ),
-    },
-    {
-      label: 'Program Selesai',
-      value: statusKpis.selesai,
-      accent: 'text-emerald-700',
-      sub: `${statusKpis.total > 0 ? Math.round((statusKpis.selesai / statusKpis.total) * 100) : 0}% kadar selesai`,
-      onClick: () =>
-        onDrillDown(
-          `Program Selesai · ${selectedPusat}`,
-          `${statusKpis.selesai} program`,
-          pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'SELESAI')
-        ),
-    },
-    {
-      label: 'Program Tanggung',
-      value: statusKpis.tanggung,
-      accent: 'text-amber-700',
-      sub: 'Status Tanggung',
-      onClick: () =>
-        onDrillDown(
-          `Program Tanggung · ${selectedPusat}`,
-          `${statusKpis.tanggung} program`,
-          pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'TANGGUNG')
-        ),
-    },
-    {
-      label: 'Program Dalam Tindakan',
-      value: statusKpis.dalamTindakan,
-      accent: 'text-blue-800',
-      sub: 'Sedang dilaksanakan',
-      onClick: () =>
-        onDrillDown(
-          `Program Dalam Tindakan · ${selectedPusat}`,
-          `${statusKpis.dalamTindakan} program`,
-          pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'DALAM TINDAKAN')
-        ),
-    },
-    {
-      label: 'Program Belum Ambil Tindakan',
-      value: statusKpis.belum,
-      accent: 'text-slate-700',
-      sub: 'Menunggu tindakan',
-      onClick: () =>
-        onDrillDown(
-          `Belum Ambil Tindakan · ${selectedPusat}`,
-          `${statusKpis.belum} program`,
-          pusatPrograms.filter((p) => {
-            const st = (p.statusProgram || '').trim().toUpperCase();
-            return !['SELESAI', 'TANGGUNG', 'DALAM TINDAKAN', 'BATAL'].includes(st);
-          })
-        ),
-    },
-    {
-      label: 'Program Batal',
-      value: statusKpis.batal,
-      accent: 'text-rose-700',
-      sub: 'Dibatalkan',
-      onClick: () =>
-        onDrillDown(
-          `Program Batal · ${selectedPusat}`,
-          `${statusKpis.batal} program`,
-          pusatPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'BATAL')
-        ),
-    },
-    {
-      label: 'Jumlah Jabatan',
-      value: jabatansUnderPusat.length,
-      accent: 'text-slate-900',
-      sub: 'Di bawah Pusat',
-      onClick: undefined,
-    },
-    {
-      label: 'Jumlah Pegawai Terlibat',
-      value: activeOfficersCount,
-      accent: 'text-blue-900',
-      sub: `${pusatOfficers.length} berdaftar di Pusat`,
-      onClick: undefined,
-    },
-    {
-      label: 'Jumlah Peruntukan Diterima',
-      value: formatRMWithPrefix(financeAgg.diagihkan.total),
-      accent: 'text-blue-950',
-      sub: 'BK65 Pusat (unik)',
-      isCurrency: true,
-      onClick: undefined,
-    },
-  ];
-
   return (
     <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
       {/* Collapsible Header */}
@@ -838,7 +732,7 @@ export const DashboardPusatSection: React.FC<DashboardPusatSectionProps> = ({
       >
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900">
-            Dashboard Pusat · Analitik, Kewangan BK65, Kalendar &amp; Pelaporan
+            2. Dashboard Pusat · Analitik, Kewangan BK65, Kalendar &amp; Pelaporan
           </span>
           <h3 className="text-base font-bold text-slate-900 mt-0.5 flex items-center gap-2">
             <Landmark className="w-4 h-4 text-blue-900" />
@@ -867,33 +761,6 @@ export const DashboardPusatSection: React.FC<DashboardPusatSectionProps> = ({
 
       {isExpanded && (
         <div className="p-5 sm:p-6 border-t border-slate-200 bg-slate-50/40 space-y-6">
-          {/* 1. DYNAMIC KPI CARDS (9 CARDS) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
-            {kpiCards.map((card) => {
-              const Wrapper = card.onClick ? 'button' : 'div';
-              return (
-                <Wrapper
-                  key={card.label}
-                  {...(card.onClick ? { type: 'button' as const, onClick: card.onClick } : {})}
-                  className={`text-left bg-white border border-slate-200 rounded-xl p-4 transition-colors ${
-                    card.onClick ? 'hover:border-blue-900 cursor-pointer' : ''
-                  }`}
-                >
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block leading-snug">
-                    {card.label}
-                  </span>
-                  <span
-                    className={`mt-2 block font-black font-mono tabular-nums ${card.accent} ${
-                      card.isCurrency ? 'text-lg' : 'text-2xl'
-                    }`}
-                  >
-                    {card.value}
-                  </span>
-                  <span className="text-[11px] text-slate-500 mt-1 block">{card.sub}</span>
-                </Wrapper>
-              );
-            })}
-          </div>
 
           {/* 2. INTERACTIVE CHARTS: JABATAN & PEGAWAI */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

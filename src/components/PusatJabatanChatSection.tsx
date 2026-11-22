@@ -16,6 +16,7 @@ interface PusatJabatanChatSectionProps {
   mode: 'pusat' | 'jabatan';
   isExpanded: boolean;
   onToggleExpand: () => void;
+  sectionNumber?: string;
   title: string;
   subtitle?: string;
   messages: PusatJabatanMessage[];
@@ -59,6 +60,7 @@ export const PusatJabatanChatSection: React.FC<PusatJabatanChatSectionProps> = (
   mode,
   isExpanded,
   onToggleExpand,
+  sectionNumber,
   title,
   subtitle,
   messages,
@@ -160,7 +162,9 @@ export const PusatJabatanChatSection: React.FC<PusatJabatanChatSectionProps> = (
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
             <span className={`inline-flex items-center gap-1.5 ${accentText}`}>
               <Lock className="w-3.5 h-3.5" />
-              <span>Saluran Sulit · Ketua Pusat &amp; Ketua Jabatan Sahaja</span>
+              <span>
+                {sectionNumber ? `${sectionNumber} ` : ''}Saluran Sulit · Ketua Pusat &amp; Ketua Jabatan Sahaja
+              </span>
             </span>
           </div>
           <h3 className="text-base font-bold text-slate-900 mt-1 flex items-center gap-2">

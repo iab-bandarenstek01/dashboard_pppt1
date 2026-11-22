@@ -85,11 +85,6 @@ export const DashboardJabatanSection: React.FC<DashboardJabatanSectionProps> = (
     [jabatanPrograms, jabatanOfficers, allPegawaiList]
   );
 
-  const activeOfficersCount = useMemo(
-    () => officerInvolvements.filter((o) => o.totalUniquePrograms > 0).length,
-    [officerInvolvements]
-  );
-
   const byStatus = useMemo(
     () =>
       groupProgramsByField(jabatanPrograms, (p) =>
@@ -194,99 +189,6 @@ export const DashboardJabatanSection: React.FC<DashboardJabatanSectionProps> = (
     [programsFinanceComparison]
   );
 
-  const kpiCards = [
-    {
-      label: 'Jumlah Keseluruhan Program',
-      value: statusKpis.total,
-      accent: 'text-slate-900',
-      sub: 'Kod program unik',
-      onClick: () =>
-        onDrillDown(
-          `Semua Program · ${selectedJabatan}`,
-          `${statusKpis.total} program (${filterTahun === 'SEMUA' ? 'Semua Tahun' : `Tahun ${filterTahun}`})`,
-          jabatanPrograms
-        ),
-    },
-    {
-      label: 'Program Selesai',
-      value: statusKpis.selesai,
-      accent: 'text-emerald-700',
-      sub: `${statusKpis.total > 0 ? Math.round((statusKpis.selesai / statusKpis.total) * 100) : 0}% daripada jumlah`,
-      onClick: () =>
-        onDrillDown(
-          `Program Selesai · ${selectedJabatan}`,
-          `${statusKpis.selesai} program`,
-          jabatanPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'SELESAI')
-        ),
-    },
-    {
-      label: 'Program Tanggung',
-      value: statusKpis.tanggung,
-      accent: 'text-amber-700',
-      sub: 'Status Tanggung',
-      onClick: () =>
-        onDrillDown(
-          `Program Tanggung · ${selectedJabatan}`,
-          `${statusKpis.tanggung} program`,
-          jabatanPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'TANGGUNG')
-        ),
-    },
-    {
-      label: 'Program Dalam Tindakan',
-      value: statusKpis.dalamTindakan,
-      accent: 'text-blue-800',
-      sub: 'Sedang dilaksanakan',
-      onClick: () =>
-        onDrillDown(
-          `Program Dalam Tindakan · ${selectedJabatan}`,
-          `${statusKpis.dalamTindakan} program`,
-          jabatanPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'DALAM TINDAKAN')
-        ),
-    },
-    {
-      label: 'Program Belum Ambil Tindakan',
-      value: statusKpis.belum,
-      accent: 'text-slate-700',
-      sub: 'Menunggu tindakan',
-      onClick: () =>
-        onDrillDown(
-          `Belum Ambil Tindakan · ${selectedJabatan}`,
-          `${statusKpis.belum} program`,
-          jabatanPrograms.filter((p) => {
-            const st = (p.statusProgram || '').trim().toUpperCase();
-            return !['SELESAI', 'TANGGUNG', 'DALAM TINDAKAN', 'BATAL'].includes(st);
-          })
-        ),
-    },
-    {
-      label: 'Program Batal',
-      value: statusKpis.batal,
-      accent: 'text-rose-700',
-      sub: 'Dibatalkan',
-      onClick: () =>
-        onDrillDown(
-          `Program Batal · ${selectedJabatan}`,
-          `${statusKpis.batal} program`,
-          jabatanPrograms.filter((p) => (p.statusProgram || '').trim().toUpperCase() === 'BATAL')
-        ),
-    },
-    {
-      label: 'Jumlah Pegawai Terlibat',
-      value: activeOfficersCount,
-      accent: 'text-blue-900',
-      sub: `${jabatanOfficers.length} berdaftar di jabatan`,
-      onClick: undefined,
-    },
-    {
-      label: 'Jumlah Peruntukan Diterima',
-      value: formatRMWithPrefix(financeAgg.diagihkan.total),
-      accent: 'text-blue-950',
-      sub: 'BK65 (tanpa pengiraan berganda)',
-      isCurrency: true,
-      onClick: undefined,
-    },
-  ];
-
   return (
     <section className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
       {/* Collapsible Header */}
@@ -297,14 +199,14 @@ export const DashboardJabatanSection: React.FC<DashboardJabatanSectionProps> = (
       >
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900">
-            Dashboard Jabatan · Prestasi, Kewangan &amp; Kalendar
+            2. Dashboard Jabatan · Prestasi, Kewangan &amp; Kalendar
           </span>
           <h3 className="text-base font-bold text-slate-900 mt-0.5 flex items-center gap-2">
             <LayoutDashboard className="w-4 h-4 text-blue-900" />
             <span>DASHBOARD JABATAN ({selectedJabatan || '-'})</span>
           </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Ringkasan KPI pelaksanaan, pecahan status &amp; peranan, peruntukan BK65 mengikut Kod OS, pemantauan tarikh dan kalendar jabatan.
+            Pecahan status &amp; peranan, peruntukan BK65 mengikut Kod OS, pemantauan tarikh dan kalendar jabatan.
           </p>
         </div>
 
@@ -326,35 +228,7 @@ export const DashboardJabatanSection: React.FC<DashboardJabatanSectionProps> = (
 
       {isExpanded && (
         <div className="p-5 sm:p-6 border-t border-slate-200 bg-slate-50/40 space-y-6">
-          {/* 1. DYNAMIC KPI CARDS (8 CARDS) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {kpiCards.map((card) => {
-              const Wrapper = card.onClick ? 'button' : 'div';
-              return (
-                <Wrapper
-                  key={card.label}
-                  {...(card.onClick ? { type: 'button' as const, onClick: card.onClick } : {})}
-                  className={`text-left bg-white border border-slate-200 rounded-xl p-4 transition-colors ${
-                    card.onClick ? 'hover:border-blue-900 cursor-pointer' : ''
-                  }`}
-                >
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block leading-snug">
-                    {card.label}
-                  </span>
-                  <span
-                    className={`mt-2 block font-black font-mono tabular-nums ${card.accent} ${
-                      card.isCurrency ? 'text-lg sm:text-xl' : 'text-2xl'
-                    }`}
-                  >
-                    {card.value}
-                  </span>
-                  <span className="text-[11px] text-slate-500 mt-1 block">{card.sub}</span>
-                </Wrapper>
-              );
-            })}
-          </div>
-
-          {/* 2. INTERACTIVE CHARTS & SUMMARIES (STATUS, JENIS, TAHUN) */}
+          {/* INTERACTIVE CHARTS & SUMMARIES (STATUS, JENIS, TAHUN) */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* Program mengikut Status */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
