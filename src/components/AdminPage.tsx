@@ -48,6 +48,7 @@ import {
   Power,
   ChevronDown,
   ChevronUp,
+  Tag,
 } from 'lucide-react';
 
 export const AdminPage: React.FC = () => {
@@ -86,6 +87,7 @@ export const AdminPage: React.FC = () => {
     pegawaiList,
     sumberKewanganList,
     statusProgramList,
+    jenisProgramList,
     jawatanList,
     addKluster,
     updateKluster,
@@ -105,6 +107,9 @@ export const AdminPage: React.FC = () => {
     addStatusProgram,
     updateStatusProgram,
     deleteStatusProgram,
+    addJenisProgram,
+    updateJenisProgram,
+    deleteJenisProgram,
     addJawatan,
     updateJawatan,
     deleteJawatan,
@@ -114,6 +119,7 @@ export const AdminPage: React.FC = () => {
     importJabatanBulk,
     importSumberKewanganBulk,
     importStatusProgramBulk,
+    importJenisProgramBulk,
     importJawatanBulk,
     showNotification,
   } = useProgramContext();
@@ -126,7 +132,7 @@ export const AdminPage: React.FC = () => {
 
   // Master Data active subcategory (Kluster IAB placed before 4. Pusat)
   const [masterCategory, setMasterCategory] = useState<
-    'pegawai' | 'users' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jawatan' | 'muat_turun_naik' | 'notifikasi' | 'padam_data'
+    'pegawai' | 'users' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jenis_program' | 'jawatan' | 'muat_turun_naik' | 'notifikasi' | 'padam_data'
   >('pegawai');
 
   // Tab 7: Muat Naik / Muat Turun Data states
@@ -357,9 +363,13 @@ export const AdminPage: React.FC = () => {
   const [jawatanInput, setJawatanInput] = useState('');
   const [editingJawatan, setEditingJawatan] = useState<string | null>(null);
 
+  const [isJenisProgramModalOpen, setIsJenisProgramModalOpen] = useState(false);
+  const [jenisProgramInput, setJenisProgramInput] = useState('');
+  const [editingJenisProgram, setEditingJenisProgram] = useState<string | null>(null);
+
   // Master Data Tabs Export & Import Helpers
   const handleExportMasterData = (
-    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jawatan'
+    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jenis_program' | 'jawatan'
   ) => {
     try {
       const dateStr = new Date().toISOString().slice(0, 10);
@@ -422,6 +432,12 @@ export const AdminPage: React.FC = () => {
           Bil: idx + 1,
           'Status Program': st,
         }));
+      } else if (category === 'jenis_program') {
+        sheetName = 'Jenis Program';
+        rows = jenisProgramList.map((jp, idx) => ({
+          Bil: idx + 1,
+          'Jenis Program': jp,
+        }));
       } else if (category === 'jawatan') {
         sheetName = 'Senarai Jawatan';
         rows = jawatanList.map((j, idx) => ({
@@ -454,7 +470,7 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleImportMasterData = (
-    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jawatan',
+    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jenis_program' | 'jawatan',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
@@ -592,6 +608,20 @@ export const AdminPage: React.FC = () => {
             title: res.success ? 'Import Status Program Berjaya' : 'Ralat Import Status Program',
             message: msg,
           });
+        } else if (category === 'jenis_program') {
+          const items = rows
+            .map((r) => pickField(r, ['Jenis Program', 'Nama Jenis Program', 'Jenis'], true))
+            .filter(Boolean);
+          const res = importJenisProgramBulk(items);
+          const msg = res.success
+            ? `Import Jenis Program berjaya: ${res.added} jenis program baharu ditambah daripada ${file.name}.`
+            : res.message || 'Gagal mengimport Jenis Program.';
+          setMasterIoMsg({ type: res.success ? 'success' : 'error', text: msg });
+          showNotification({
+            type: res.success ? 'success' : 'error',
+            title: res.success ? 'Import Jenis Program Berjaya' : 'Ralat Import Jenis Program',
+            message: msg,
+          });
         } else if (category === 'jawatan') {
           const items = rows
             .map((r) => pickField(r, ['Nama Jawatan', 'Jawatan'], true))
@@ -623,7 +653,7 @@ export const AdminPage: React.FC = () => {
   };
 
   const renderMasterIoButtons = (
-    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jawatan'
+    category: 'pegawai' | 'kluster' | 'pusat' | 'jabatan' | 'sumber' | 'status' | 'jenis_program' | 'jawatan'
   ) => (
     <div className="flex flex-wrap items-center gap-2">
       <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer">
@@ -1212,7 +1242,7 @@ export const AdminPage: React.FC = () => {
               namaProgram: nama,
               pusat: row['Pusat'] || row['pusat'] || pusatList[0] || 'PPPT',
               jabatan: row['Jabatan'] || row['jabatan'] || 'JABATAN PENGURUSAN TEKNOLOGI PENDIDIKAN',
-              jenisProgram: row['Jenis Program'] || row['jenisProgram'] || 'Latihan',
+              jenisProgram: row['Jenis Program'] || row['jenisProgram'] || jenisProgramList[0] || 'Kursus CPD IAB',
               tempoh: row['Tempoh'] || row['tempoh'] || '',
               jumlahHari: Number(row['Jumlah Hari'] || row['jumlahHari'] || 1),
               tarikhMula: row['Tarikh Mula'] || row['tarikhMula'] || '',
@@ -2458,6 +2488,18 @@ export const AdminPage: React.FC = () => {
             </button>
 
             <button
+              onClick={() => setMasterCategory('jenis_program')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5 ${
+                masterCategory === 'jenis_program'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>8. Jenis Program ({jenisProgramList.length})</span>
+            </button>
+
+            <button
               onClick={() => setMasterCategory('jawatan')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                 masterCategory === 'jawatan'
@@ -2465,7 +2507,7 @@ export const AdminPage: React.FC = () => {
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
               }`}
             >
-              8. Jawatan
+              9. Jawatan
             </button>
 
             <button
@@ -2477,7 +2519,7 @@ export const AdminPage: React.FC = () => {
               }`}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>9. Muat Naik/Muat Turun Data</span>
+              <span>10. Muat Naik/Muat Turun Data</span>
             </button>
 
             <button
@@ -2489,7 +2531,7 @@ export const AdminPage: React.FC = () => {
               }`}
             >
               <Bell className="w-3.5 h-3.5" />
-              <span>10. Notifikasi</span>
+              <span>11. Notifikasi</span>
             </button>
 
             <button
@@ -2501,7 +2543,7 @@ export const AdminPage: React.FC = () => {
               }`}
             >
               <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-              <span>11. PADAM DATA</span>
+              <span>12. PADAM DATA</span>
             </button>
           </div>
 
@@ -5528,7 +5570,237 @@ export const AdminPage: React.FC = () => {
               </div>
             )}
 
-            {/* SUB-CATEGORY 8: JAWATAN */}
+            {/* SUB-CATEGORY 8: JENIS PROGRAM (RASMI IAB) */}
+            {masterCategory === 'jenis_program' && (
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <span>Pengurusan Jenis Program ({jenisProgramList.length} Jenis Rasmi IAB)</span>
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Tambah, edit atau padam senarai Jenis Program rasmi IAB. Sebarang perubahan nama akan dikemaskini secara automatik ke semua rekod program dan halaman berkaitan.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {renderMasterIoButtons('jenis_program')}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingJenisProgram(null);
+                        setJenisProgramInput('');
+                        setIsJenisProgramModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-xs cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Tambah Jenis Program Baru</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+                        <th className="py-2.5 px-4 w-16">Bil</th>
+                        <th className="py-2.5 px-4">JENIS PROGRAM</th>
+                        <th className="py-2.5 px-4 w-44 text-center">PROGRAM BERKAITAN</th>
+                        <th className="py-2.5 px-4 w-36 text-center">TINDAKAN</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {jenisProgramList.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-slate-500">
+                            Tiada Jenis Program berdaftar. Klik butang &ldquo;Tambah Jenis Program Baru&rdquo; untuk menambah.
+                          </td>
+                        </tr>
+                      ) : (
+                        jenisProgramList.map((jp, idx) => {
+                          const linkedCount = programs.filter(
+                            (p) => (p.jenisProgram || '').trim().toLowerCase() === jp.trim().toLowerCase()
+                          ).length;
+                          return (
+                            <tr key={jp} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-4 font-mono font-bold text-slate-400">
+                                {idx + 1}.
+                              </td>
+                              <td className="py-2.5 px-4 font-bold text-slate-900">
+                                <span className="px-2.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold text-xs">
+                                  {jp}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4 text-center">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold tabular-nums ${
+                                    linkedCount > 0
+                                      ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                                      : 'bg-slate-50 text-slate-500 border border-slate-200'
+                                  }`}
+                                >
+                                  {linkedCount} program
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4 text-center">
+                                <div className="flex items-center justify-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingJenisProgram(jp);
+                                      setJenisProgramInput(jp);
+                                      setIsJenisProgramModalOpen(true);
+                                    }}
+                                    className="px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      requestDeleteConfirm(
+                                        'Padam Jenis Program',
+                                        linkedCount > 0
+                                          ? `Jenis Program "${jp}" digunakan oleh ${linkedCount} rekod program sedia ada.\n\nMemadamkannya hanya akan mengeluarkan pilihan ini daripada senarai Data Induk dan penapis halaman (rekod program sedia ada tidak dipadam).\n\nTeruskan?`
+                                          : `Adakah anda pasti ingin memadamkan Jenis Program "${jp}"?`,
+                                        () => {
+                                          const res = deleteJenisProgram(jp);
+                                          showNotification({
+                                            type: res.success ? 'success' : 'error',
+                                            title: res.success
+                                              ? 'Jenis Program Berjaya Dipadam'
+                                              : 'Gagal Memadam Jenis Program',
+                                            message:
+                                              res.message ||
+                                              (res.success
+                                                ? `Jenis Program "${jp}" berjaya dipadam.`
+                                                : 'Gagal memadam Jenis Program.'),
+                                          });
+                                        }
+                                      );
+                                    }}
+                                    className="px-2 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded cursor-pointer"
+                                  >
+                                    Padam
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Modal Pop-up Jenis Program */}
+                {isJenisProgramModalOpen && (
+                  <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                      <div className="flex items-center justify-between px-5 py-3.5 bg-slate-900 text-white">
+                        <div className="flex items-center gap-2">
+                          <Tag className="w-4 h-4 text-blue-400" />
+                          <h4 className="text-sm font-bold">
+                            {editingJenisProgram ? 'Kemaskini Jenis Program' : 'Tambah Jenis Program Baru'}
+                          </h4>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsJenisProgramModalOpen(false);
+                            setEditingJenisProgram(null);
+                            setJenisProgramInput('');
+                          }}
+                          className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!jenisProgramInput.trim()) {
+                            showNotification({
+                              type: 'error',
+                              title: 'Gagal Mendaftar Jenis Program',
+                              message: 'Sila masukkan Nama Jenis Program.',
+                            });
+                            return;
+                          }
+                          const res = editingJenisProgram
+                            ? updateJenisProgram(editingJenisProgram, jenisProgramInput.trim())
+                            : addJenisProgram(jenisProgramInput.trim());
+                          if (!res.success) {
+                            showNotification({
+                              type: 'error',
+                              title: editingJenisProgram
+                                ? 'Gagal Mengemaskini Jenis Program'
+                                : 'Gagal Mendaftar Jenis Program',
+                              message: res.message || 'Gagal menyimpan rekod Jenis Program.',
+                            });
+                            return;
+                          }
+                          setIsJenisProgramModalOpen(false);
+                          setEditingJenisProgram(null);
+                          setJenisProgramInput('');
+                          showNotification({
+                            type: 'success',
+                            title: editingJenisProgram
+                              ? 'Jenis Program Berjaya Dikemaskini'
+                              : 'Jenis Program Berjaya Didaftarkan',
+                            message: res.message || 'Rekod Jenis Program berjaya disimpan ke semua halaman berkaitan.',
+                          });
+                        }}
+                        className="p-5 space-y-4 text-xs"
+                      >
+                        <div>
+                          <label className="block font-semibold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
+                            Nama Jenis Program *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            autoFocus
+                            placeholder="Cth: Kursus CPD IAB / Bengkel Kerja / NPQEL"
+                            value={jenisProgramInput}
+                            onChange={(e) => setJenisProgramInput(e.target.value)}
+                            className="w-full py-2.5 px-3 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 font-semibold text-slate-900"
+                          />
+                          {editingJenisProgram && (
+                            <p className="text-[11px] text-blue-700 mt-1.5 leading-relaxed">
+                              Semua rekod program yang menggunakan <strong>{editingJenisProgram}</strong> akan turut dikemaskini secara automatik di pangkalan data dan kesemua halaman.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsJenisProgramModalOpen(false);
+                              setEditingJenisProgram(null);
+                              setJenisProgramInput('');
+                            }}
+                            className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="submit"
+                            className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer shadow-xs"
+                          >
+                            {editingJenisProgram ? 'Simpan Jenis Program' : 'Tambah Jenis Program'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* SUB-CATEGORY 9: JAWATAN */}
             {masterCategory === 'jawatan' && (
               <div className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
@@ -5730,7 +6002,7 @@ export const AdminPage: React.FC = () => {
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Upload className="w-5 h-5 text-blue-600" />
-                    <span>9. Pengurusan Muat Naik / Muat Turun Data Program</span>
+                    <span>10. Pengurusan Muat Naik / Muat Turun Data Program</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 uppercase">
                       Super Admin Sahaja
                     </span>
@@ -5990,7 +6262,7 @@ export const AdminPage: React.FC = () => {
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Bell className="w-5 h-5 text-slate-700" />
-                    <span>10. Pengurusan Notifikasi Sistem</span>
+                    <span>11. Pengurusan Notifikasi Sistem</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 uppercase">
                       Super Admin Sahaja
                     </span>
@@ -6021,7 +6293,7 @@ export const AdminPage: React.FC = () => {
                 <div>
                   <h3 className="text-base font-bold text-rose-700 flex items-center gap-2">
                     <Trash2 className="w-5 h-5 text-rose-600" />
-                    <span>11. PADAM DATA PROGRAM</span>
+                    <span>12. PADAM DATA PROGRAM</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800 uppercase border border-rose-300">
                       Super Admin Sahaja · Zon Keselamatan Tinggi
                     </span>

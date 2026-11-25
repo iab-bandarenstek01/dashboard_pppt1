@@ -1,19 +1,278 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useProgramContext } from '../context/ProgramContext';
 import {
   PUSAT_LIST,
   JABATAN_MAP,
-  JENIS_PROGRAM_LIST,
   PEGAWAI_LIST,
   NEGERI_LIST,
   SUMBER_KEWANGAN_LIST,
   STATUS_PROGRAM_LIST,
 } from '../data/constants';
-import { PusatType, StatusProgram, SumberKewangan } from '../types/program';
+import { Pegawai, PusatType, StatusProgram, SumberKewangan } from '../types/program';
 import { calculateDaysBetween, formatDateToMY, formatRM } from '../utils/formatters';
 import { computeJabatanFinanceSummary } from '../utils/financeCalculations';
 import { getCurrentFinanceYear, getProgramYear } from '../utils/financeYear';
-import { X, Save, AlertCircle, Calculator, Wallet, CheckCircle2 } from 'lucide-react';
+import { X, Save, AlertCircle, Calculator, Wallet, CheckCircle2, Search, ChevronDown, Check } from 'lucide-react';
+
+interface SearchablePegawaiSelectProps {
+  value: string;
+  options: Pegawai[];
+  allPegawai: Pegawai[];
+  fallbackName?: string;
+  placeholder: string;
+  emptyOptionLabel: string;
+  onChange: (id: string) => void;
+}
+
+const SearchablePegawaiSelect: React.FC<SearchablePegawaiSelectProps> = ({
+  value,
+  options,
+  allPegawai,
+  fallbackName,
+  placeholder,
+  emptyOptionLabel,
+  onChange,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedPegawai = useMemo(() => {
+    if (!value) return null;
+    return (
+      options.find((p) => p.id === value) ||
+      allPegawai.find((p) => p.id === value) ||
+      null
+    );
+  }, [value, options, allPegawai]);
+
+  const filteredOptions = useMemo(() => {
+    const tokens = searchTerm
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return options;
+    return options.filter((peg) => {
+      const haystack = `${peg.id} ${peg.nama} ${peg.jabatan || ''} ${peg.jawatan || ''}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+  }, [options, searchTerm]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setHighlightedIdx(0);
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 10);
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    setHighlightedIdx(0);
+  }, [searchTerm]);
+
+  const displayLabel = selectedPegawai
+    ? `${selectedPegawai.id} - ${selectedPegawai.nama}`
+    : value
+      ? `${value}${fallbackName ? ` - ${fallbackName}` : ''}`
+      : '';
+
+  const handleSelect = (newId: string) => {
+    onChange(newId);
+    setIsOpen(false);
+    setSearchTerm('');
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIdx((prev) =>
+        filteredOptions.length > 0 ? Math.min(prev + 1, filteredOptions.length - 1) : 0
+      );
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIdx((prev) => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const picked = filteredOptions[highlightedIdx];
+      if (picked) {
+        handleSelect(picked.id);
+      }
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div
+        role="combobox"
+        aria-expanded={isOpen}
+        tabIndex={0}
+        onClick={() => {
+          setIsOpen((prev) => !prev);
+          if (isOpen) setSearchTerm('');
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsOpen((prev) => !prev);
+          }
+        }}
+        className={`w-full py-2 px-3 bg-white border rounded-md flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+          isOpen
+            ? 'border-slate-900 ring-1 ring-slate-900'
+            : 'border-slate-200 hover:border-slate-300'
+        }`}
+      >
+        <span
+          className={`truncate text-xs ${
+            displayLabel ? 'text-slate-900 font-medium' : 'text-slate-400'
+          }`}
+          title={displayLabel || placeholder}
+        >
+          {displayLabel || placeholder}
+        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {value && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+                setSearchTerm('');
+              }}
+              className="p-0.5 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+              title="Kosongkan pilihan"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+              isOpen ? 'rotate-180 text-slate-700' : ''
+            }`}
+          />
+        </div>
+      </div>
+
+      {isOpen && (
+        <div className="absolute left-0 right-0 z-50 mt-1 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden">
+          <div className="p-2 bg-slate-50 border-b border-slate-200">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Cari mana-mana nama / ID pegawai..."
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-900 placeholder:text-slate-400"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  title="Padam carian"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-1 flex items-center justify-between px-0.5">
+              <span>Taip mana-mana bahagian nama atau ID</span>
+              <span className="tabular-nums font-semibold">
+                {filteredOptions.length} pegawai
+              </span>
+            </div>
+          </div>
+
+          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+            <button
+              type="button"
+              onClick={() => handleSelect('')}
+              className={`w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer flex items-center justify-between ${
+                !value
+                  ? 'bg-slate-100 font-semibold text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <span>{emptyOptionLabel}</span>
+              {!value && <Check className="w-3.5 h-3.5 text-slate-700 shrink-0" />}
+            </button>
+
+            {filteredOptions.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-500">
+                Tiada nama pegawai sepadan dengan &ldquo;{searchTerm}&rdquo;.
+              </div>
+            ) : (
+              filteredOptions.map((peg, idx) => {
+                const isSelected = peg.id === value;
+                const isHighlighted = idx === highlightedIdx;
+                return (
+                  <button
+                    key={peg.id}
+                    type="button"
+                    onMouseEnter={() => setHighlightedIdx(idx)}
+                    onClick={() => handleSelect(peg.id)}
+                    className={`w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer flex items-start justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-slate-900 text-white'
+                        : isHighlighted
+                          ? 'bg-slate-100 text-slate-900'
+                          : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">
+                        <span className={isSelected ? 'text-amber-300' : 'text-slate-500 font-mono'}>
+                          {peg.id}
+                        </span>{' '}
+                        - {peg.nama}
+                      </div>
+                      {(peg.jabatan || peg.jawatan) && (
+                        <div
+                          className={`text-[10px] truncate mt-0.5 ${
+                            isSelected ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          {[peg.jawatan, peg.jabatan].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const ProgramFormModal: React.FC = () => {
   const {
@@ -40,12 +299,13 @@ export const ProgramFormModal: React.FC = () => {
     pegawaiList,
     sumberKewanganList,
     statusProgramList,
+    jenisProgramList,
     showNotification,
   } = useProgramContext();
 
   const [namaProgram, setNamaProgram] = useState('');
   const [kodProgram, setKodProgram] = useState('');
-  const [jenisProgram, setJenisProgram] = useState(JENIS_PROGRAM_LIST[0]);
+  const [jenisProgram, setJenisProgram] = useState('');
   const [tarikhMula, setTarikhMula] = useState('2026-06-02');
   const [tarikhTamat, setTarikhTamat] = useState('2026-06-05');
   const [tempat, setTempat] = useState('');
@@ -73,10 +333,17 @@ export const ProgramFormModal: React.FC = () => {
   const [catatan, setCatatan] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Granular Jabatan permissions (scoped by Level ID & Page Edit access)
   const editableJabatans = useMemo(() => getCreatableJabatans(), [getCreatableJabatans]);
   const canEditFormByPage = isSuperAdmin || canEditPage('ADMIN') || canEditPage('PERINCIAN PROGRAM');
-  const isJabatanLocked = !isSuperAdmin && editableJabatans.length <= 1;
+  const isEditingExternalProgram = Boolean(
+    programToEdit &&
+      !isSuperAdmin &&
+      programToEdit.jabatan &&
+      !editableJabatans.some(
+        (j) => j.trim().toUpperCase() === programToEdit.jabatan.trim().toUpperCase()
+      )
+  );
+  const isJabatanLocked = (!isSuperAdmin && editableJabatans.length <= 1) || isEditingExternalProgram;
 
   const baseAllowedPusatList = useMemo(() => {
     if (isSuperAdmin) return pusatList;
@@ -823,7 +1090,7 @@ export const ProgramFormModal: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
-                  Jenis Program (22 Jenis Rasmi IAB) *
+                  Jenis Program ({jenisProgramList.length} Jenis Rasmi IAB) *
                 </label>
                 <select
                   value={jenisProgram}
@@ -831,7 +1098,12 @@ export const ProgramFormModal: React.FC = () => {
                   className="w-full py-2 px-3 bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-900"
                 >
                   <option value="">-- Sila Pilih Jenis Program --</option>
-                  {JENIS_PROGRAM_LIST.map((jp) => (
+                  {Array.from(
+                    new Set([
+                      ...jenisProgramList,
+                      ...(jenisProgram && !jenisProgramList.includes(jenisProgram) ? [jenisProgram] : []),
+                    ])
+                  ).map((jp) => (
                     <option key={jp} value={jp}>
                       {jp}
                     </option>
@@ -855,65 +1127,56 @@ export const ProgramFormModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Row 4: Pengurus, Pengurus Bersama & Urus Setia (Eksklusif - 1 pegawai 1 peranan sahaja) */}
+            {/* Row 4: Pengurus, Pengurus Bersama & Urus Setia (Eksklusif - 1 pegawai 1 peranan sahaja, boleh search nama pegawai) */}
             <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
                     Pengurus *
                   </label>
-                  <select
+                  <SearchablePegawaiSelect
                     value={pengurusId}
-                    onChange={(e) => handlePengurusChange(e.target.value)}
-                    className="w-full py-2 px-3 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-900"
-                  >
-                    <option value="">-- Sila Pilih Pengurus --</option>
-                    {availablePengurus.map((peg) => (
-                      <option key={peg.id} value={peg.id}>
-                        {peg.id} - {peg.nama}
-                      </option>
-                    ))}
-                  </select>
+                    options={availablePengurus}
+                    allPegawai={pegawaiList}
+                    fallbackName={programToEdit?.pengurusNama}
+                    placeholder="-- Sila Pilih Pengurus --"
+                    emptyOptionLabel="-- Sila Pilih Pengurus --"
+                    onChange={handlePengurusChange}
+                  />
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
                     Pengurus Bersama
                   </label>
-                  <select
+                  <SearchablePegawaiSelect
                     value={pengurusBersamaId}
-                    onChange={(e) => handlePengurusBersamaChange(e.target.value)}
-                    className="w-full py-2 px-3 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-900"
-                  >
-                    <option value="">-- Sila Pilih Pengurus Bersama --</option>
-                    {availablePengurusBersama.map((peg) => (
-                      <option key={peg.id} value={peg.id}>
-                        {peg.id} - {peg.nama}
-                      </option>
-                    ))}
-                  </select>
+                    options={availablePengurusBersama}
+                    allPegawai={pegawaiList}
+                    fallbackName={programToEdit?.pengurusBersamaNama}
+                    placeholder="-- Sila Pilih Pengurus Bersama --"
+                    emptyOptionLabel="-- Sila Pilih Pengurus Bersama --"
+                    onChange={handlePengurusBersamaChange}
+                  />
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-700 uppercase tracking-wider text-[11px] mb-1">
                     Urus Setia
                   </label>
-                  <select
+                  <SearchablePegawaiSelect
                     value={urusSetiaId}
-                    onChange={(e) => handleUrusSetiaChange(e.target.value)}
-                    className="w-full py-2 px-3 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-900"
-                  >
-                    <option value="">-- Sila Pilih Urus Setia --</option>
-                    {availableUrusSetia.map((peg) => (
-                      <option key={peg.id} value={peg.id}>
-                        {peg.id} - {peg.nama}
-                      </option>
-                    ))}
-                  </select>
+                    options={availableUrusSetia}
+                    allPegawai={pegawaiList}
+                    fallbackName={programToEdit?.urusSetiaNama}
+                    placeholder="-- Sila Pilih Urus Setia --"
+                    emptyOptionLabel="-- Sila Pilih Urus Setia --"
+                    onChange={handleUrusSetiaChange}
+                  />
                 </div>
               </div>
               <p className="text-[11px] text-slate-500">
-                * Penapisan automatik: Setiap pegawai hanya boleh memegang satu (1) peranan sahaja bagi program ini (Pengurus, Pengurus Bersama, atau Urus Setia).
+                * Klik mana-mana pilihan di atas untuk mencari pegawai mengikut sebarang padanan nama atau ID. Setiap pegawai hanya boleh memegang satu (1) peranan sahaja bagi program ini.
               </p>
             </div>
 

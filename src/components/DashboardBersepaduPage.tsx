@@ -39,6 +39,7 @@ export const DashboardBersepaduPage: React.FC = () => {
     pusatList,
     sumberKewanganList,
     statusProgramList,
+    jenisProgramList,
     fasaPeruntukanList,
     availableFinanceYears,
     viewProgramDetail,
@@ -130,9 +131,12 @@ export const DashboardBersepaduPage: React.FC = () => {
   }, [programs, fasaPeruntukanList, availableFinanceYears]);
 
   const availableTypes = useMemo(() => {
-    const set = new Set(programs.map((p) => p.jenisProgram).filter(Boolean));
-    return Array.from(set).sort();
-  }, [programs]);
+    const set = new Set<string>(jenisProgramList || []);
+    programs.forEach((p) => {
+      if (p.jenisProgram) set.add(p.jenisProgram);
+    });
+    return Array.from(set);
+  }, [jenisProgramList, programs]);
 
   const availableDepartments = useMemo(() => {
     const allowedPusatsUpper = new Set(filterScope.allowedPusats.map((p) => p.trim().toUpperCase()));

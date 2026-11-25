@@ -139,6 +139,7 @@ export const PegawaiPage: React.FC = () => {
     programs,
     pegawaiList,
     statusProgramList,
+    jenisProgramList,
     currentUser,
     isSuperAdmin,
     getPageAccessMode,
@@ -539,11 +540,11 @@ export const PegawaiPage: React.FC = () => {
     return rows.sort((a, b) => (b.pindaan.tarikhPindaan || '').localeCompare(a.pindaan.tarikhPindaan || ''));
   }, [myScopedEntries]);
 
-  // Dropdown options derived strictly from officer's own programmes
+  // Dropdown options derived from Master Data & officer's own programmes
   const filterOptions = useMemo(() => {
     const years = new Set<string>();
-    const statuses = new Set<string>();
-    const jenis = new Set<string>();
+    const statuses = new Set<string>(statusProgramList || []);
+    const jenis = new Set<string>(jenisProgramList || []);
     myScopedEntries.forEach(({ program }) => {
       years.add(String(getProgramYear(program)));
       if (program.statusProgram) statuses.add(program.statusProgram);
@@ -552,9 +553,9 @@ export const PegawaiPage: React.FC = () => {
     return {
       years: Array.from(years).sort().reverse(),
       statuses: Array.from(statuses).sort(),
-      jenis: Array.from(jenis).sort(),
+      jenis: Array.from(jenis),
     };
-  }, [myScopedEntries]);
+  }, [myScopedEntries, statusProgramList, jenisProgramList]);
 
   // Effective role filter considering sidebar role-specific menu items
   const effectiveRoleScope: OfficerRoleType | null = useMemo(() => {

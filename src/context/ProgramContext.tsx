@@ -62,6 +62,7 @@ import {
   PUSAT_LIST,
   JABATAN_MAP,
   PEGAWAI_LIST,
+  JENIS_PROGRAM_LIST,
   SUMBER_KEWANGAN_LIST,
   STATUS_PROGRAM_LIST,
   DEFAULT_JAWATAN_LIST,
@@ -209,6 +210,7 @@ interface ProgramContextType {
   pegawaiList: Pegawai[];
   sumberKewanganList: string[];
   statusProgramList: string[];
+  jenisProgramList: string[];
   jawatanList: string[];
 
   // Master Data Mutations
@@ -236,6 +238,10 @@ interface ProgramContextType {
   updateStatusProgram: (oldNama: string, newNama: string) => { success: boolean; message?: string };
   deleteStatusProgram: (nama: string) => { success: boolean; message?: string };
 
+  addJenisProgram: (nama: string) => { success: boolean; message?: string };
+  updateJenisProgram: (oldNama: string, newNama: string) => { success: boolean; message?: string };
+  deleteJenisProgram: (nama: string) => { success: boolean; message?: string };
+
   addJawatan: (nama: string) => { success: boolean; message?: string };
   updateJawatan: (oldNama: string, newNama: string) => { success: boolean; message?: string };
   deleteJawatan: (nama: string) => { success: boolean; message?: string };
@@ -247,6 +253,7 @@ interface ProgramContextType {
   importJabatanBulk: (entries: Array<{ pusat?: string; jabatan: string; kluster?: string }>, defaultPusat?: string) => { success: boolean; added: number; message?: string };
   importSumberKewanganBulk: (items: string[]) => { success: boolean; added: number; message?: string };
   importStatusProgramBulk: (items: string[]) => { success: boolean; added: number; message?: string };
+  importJenisProgramBulk: (items: string[]) => { success: boolean; added: number; message?: string };
   importJawatanBulk: (items: string[]) => { success: boolean; added: number; message?: string };
 
   // Synchronized Finance Year (Default: current year) & Finance Org Filters (Kluster / Pusat)
@@ -793,6 +800,17 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return STATUS_PROGRAM_LIST;
   });
 
+  const [jenisProgramList, setJenisProgramList] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_MASTER + '_jenis_program');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return JENIS_PROGRAM_LIST;
+  });
+
   const [jawatanList, setJawatanList] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_MASTER + '_jawatan');
@@ -1037,9 +1055,10 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       localStorage.setItem(STORAGE_MASTER + '_pegawai', JSON.stringify(pegawaiList));
       localStorage.setItem(STORAGE_MASTER + '_sumber', JSON.stringify(sumberKewanganList));
       localStorage.setItem(STORAGE_MASTER + '_status', JSON.stringify(statusProgramList));
+      localStorage.setItem(STORAGE_MASTER + '_jenis_program', JSON.stringify(jenisProgramList));
       localStorage.setItem(STORAGE_MASTER + '_jawatan', JSON.stringify(jawatanList));
     } catch {}
-  }, [klusterList, klusterMap, pusatList, jabatanMap, pegawaiList, sumberKewanganList, statusProgramList, jawatanList]);
+  }, [klusterList, klusterMap, pusatList, jabatanMap, pegawaiList, sumberKewanganList, statusProgramList, jenisProgramList, jawatanList]);
 
   useEffect(() => {
     try {
@@ -1140,6 +1159,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
               if (data?.jabatanMap) setJabatanMap(sanitizeJabatanMap(data.jabatanMap));
               if (data?.sumberKewanganList) setSumberKewanganList(data.sumberKewanganList);
               if (data?.statusProgramList) setStatusProgramList(data.statusProgramList);
+              if (Array.isArray(data?.jenisProgramList)) setJenisProgramList(data.jenisProgramList);
               if (data?.jawatanList) setJawatanList(data.jawatanList);
               if (data?.budgetRates) {
                 setBudgetRates({
@@ -1539,6 +1559,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     jabatanMap: Record<string, string[]>;
     sumberKewanganList: string[];
     statusProgramList: string[];
+    jenisProgramList: string[];
     jawatanList: string[];
     budgetRates: BudgetRatesConfig;
     monitoringSettings: MonitoringSettings;
@@ -2458,8 +2479,43 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return false;
       }
 
+      // Check whether user is explicitly assigned as Pengurus, Pengurus Bersama, or Urus Setia
+      const userIdNorm = (currentUser.id || '').trim().toUpperCase();
+      const userNameNorm = (currentUser.name || '').trim().toUpperCase();
+      const userEmailNorm = (currentUser.emel || '').trim().toUpperCase();
+      const matchedPeg = pegawaiList.find(
+        (pg) =>
+          (pg.nama && userNameNorm && pg.nama.trim().toUpperCase() === userNameNorm) ||
+          (pg.id && userIdNorm && pg.id.trim().toUpperCase() === userIdNorm) ||
+          (pg.emel && userEmailNorm && pg.emel.trim().toUpperCase() === userEmailNorm)
+      );
+      const pegIdNorm = (matchedPeg?.id || '').trim().toUpperCase();
+      const pegNameNorm = (matchedPeg?.nama || '').trim().toUpperCase();
+
+      const pId = (prog.pengurusId || '').trim().toUpperCase();
+      const pName = (prog.pengurusNama || '').trim().toUpperCase();
+      const pbId = (prog.pengurusBersamaId || '').trim().toUpperCase();
+      const pbName = (prog.pengurusBersamaNama || '').trim().toUpperCase();
+      const usId = (prog.urusSetiaId || '').trim().toUpperCase();
+      const usName = (prog.urusSetiaNama || '').trim().toUpperCase();
+
+      const isPengurus =
+        (pId !== '' && (pId === userIdNorm || (pegIdNorm !== '' && pId === pegIdNorm))) ||
+        (pName !== '' && (pName === userNameNorm || (pegNameNorm !== '' && pName === pegNameNorm)));
+
+      const isPengurusBersama =
+        (pbId !== '' && (pbId === userIdNorm || (pegIdNorm !== '' && pbId === pegIdNorm))) ||
+        (pbName !== '' && (pbName === userNameNorm || (pegNameNorm !== '' && pbName === pegNameNorm)));
+
+      const isUrusSetia =
+        (usId !== '' && (usId === userIdNorm || (pegIdNorm !== '' && usId === pegIdNorm))) ||
+        (usName !== '' && (usName === userNameNorm || (pegNameNorm !== '' && usName === pegNameNorm)));
+
+      const isAssignedOfficer = isPengurus || isPengurusBersama || isUrusSetia;
+
       const level = currentUser.levelId;
       if (level === 'PENGARAH' || level === 'TPP_TPL') {
+        if (isAssignedOfficer) return true;
         if (filterScope.isJabatanRestricted && filterScope.allowedJabatans.length > 0) {
           const allowedJabsUpper = new Set(
             filterScope.allowedJabatans.map((j) => j.trim().toUpperCase())
@@ -2470,6 +2526,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       if (level === 'KETUA_PUSAT') {
+        if (isAssignedOfficer) return true;
         const allowedPusatsUpper = new Set(
           filterScope.allowedPusats.map((p) => p.trim().toUpperCase())
         );
@@ -2483,6 +2540,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       if (level === 'KETUA_JABATAN') {
+        if (isAssignedOfficer) return true;
         const allowedJabsUpper = new Set(
           filterScope.allowedJabatans.map((j) => j.trim().toUpperCase())
         );
@@ -2490,39 +2548,10 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       if (level === 'P_PB' || level === 'URUS_SETIA') {
-        const userIdNorm = (currentUser.id || '').trim().toUpperCase();
-        const userNameNorm = (currentUser.name || '').trim().toUpperCase();
-        const matchedPeg = pegawaiList.find(
-          (pg) =>
-            (pg.nama && userNameNorm && pg.nama.trim().toUpperCase() === userNameNorm) ||
-            (pg.id && userIdNorm && pg.id.trim().toUpperCase() === userIdNorm)
-        );
-        const pegIdNorm = (matchedPeg?.id || '').trim().toUpperCase();
-        const pegNameNorm = (matchedPeg?.nama || '').trim().toUpperCase();
-
-        const pId = (prog.pengurusId || '').trim().toUpperCase();
-        const pName = (prog.pengurusNama || '').trim().toUpperCase();
-        const pbId = (prog.pengurusBersamaId || '').trim().toUpperCase();
-        const pbName = (prog.pengurusBersamaNama || '').trim().toUpperCase();
-        const usId = (prog.urusSetiaId || '').trim().toUpperCase();
-        const usName = (prog.urusSetiaNama || '').trim().toUpperCase();
-
-        const isPengurus =
-          (pId !== '' && (pId === userIdNorm || (pegIdNorm !== '' && pId === pegIdNorm))) ||
-          (pName !== '' && (pName === userNameNorm || (pegNameNorm !== '' && pName === pegNameNorm)));
-
-        const isPengurusBersama =
-          (pbId !== '' && (pbId === userIdNorm || (pegIdNorm !== '' && pbId === pegIdNorm))) ||
-          (pbName !== '' && (pbName === userNameNorm || (pegNameNorm !== '' && pbName === pegNameNorm)));
-
-        const isUrusSetia =
-          (usId !== '' && (usId === userIdNorm || (pegIdNorm !== '' && usId === pegIdNorm))) ||
-          (usName !== '' && (usName === userNameNorm || (pegNameNorm !== '' && usName === pegNameNorm)));
-
-        return isPengurus || isPengurusBersama || isUrusSetia;
+        return isAssignedOfficer;
       }
 
-      return false;
+      return isAssignedOfficer;
     },
     [currentUser, isSuperAdmin, filterScope, jabatanMap, pegawaiList]
   );
@@ -4337,6 +4366,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setPegawaiList(PEGAWAI_LIST);
     setSumberKewanganList(SUMBER_KEWANGAN_LIST);
     setStatusProgramList(STATUS_PROGRAM_LIST);
+    setJenisProgramList(JENIS_PROGRAM_LIST);
     setJawatanList(DEFAULT_JAWATAN_LIST);
     setFasaPeruntukanList(INITIAL_FASA_PERUNTUKAN);
     setSubwaranList(INITIAL_SUBWARAN);
@@ -4348,6 +4378,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.removeItem(STORAGE_MASTER + '_pegawai');
     localStorage.removeItem(STORAGE_MASTER + '_sumber');
     localStorage.removeItem(STORAGE_MASTER + '_status');
+    localStorage.removeItem(STORAGE_MASTER + '_jenis_program');
     localStorage.removeItem(STORAGE_MASTER + '_jawatan');
     localStorage.removeItem(STORAGE_PERUNTUKAN_FASA);
     localStorage.removeItem(STORAGE_SUBWARAN);
@@ -4367,6 +4398,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         jabatanMap: JABATAN_MAP,
         sumberKewanganList: SUMBER_KEWANGAN_LIST,
         statusProgramList: STATUS_PROGRAM_LIST,
+        jenisProgramList: JENIS_PROGRAM_LIST,
         jawatanList: DEFAULT_JAWATAN_LIST,
       });
     } catch {}
@@ -4896,6 +4928,130 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: true, message: `Status Program "${nama}" telah berjaya dipadam.` };
   };
 
+  const addJenisProgram = (nama: string): { success: boolean; message?: string } => {
+    if (!currentUser || !isSuperAdmin) {
+      return { success: false, message: 'Akses ditolak. Hanya Super Admin dibenarkan menambah Jenis Program.' };
+    }
+    const trimmed = nama.trim();
+    if (!trimmed) {
+      return { success: false, message: 'Sila masukkan nama Jenis Program yang sah.' };
+    }
+    if (jenisProgramList.some((jp) => jp.trim().toLowerCase() === trimmed.toLowerCase())) {
+      return { success: false, message: `Jenis Program "${trimmed}" sudah wujud dalam senarai.` };
+    }
+    const nextList = [...jenisProgramList, trimmed];
+    setJenisProgramList(nextList);
+    syncMasterDataToFirestore({ jenisProgramList: nextList });
+    logActivity({
+      action_type: 'CREATE',
+      module_name: 'Portal Admin',
+      activity_description: `Added Jenis Program "${trimmed}"`,
+      record_id: trimmed,
+      status: 'SUCCESS',
+    });
+    return { success: true, message: `Jenis Program "${trimmed}" telah berjaya didaftarkan dan dikemaskini ke semua halaman berkaitan.` };
+  };
+
+  const updateJenisProgram = (oldNama: string, newNama: string): { success: boolean; message?: string } => {
+    if (!currentUser || !isSuperAdmin) {
+      return { success: false, message: 'Akses ditolak. Hanya Super Admin dibenarkan mengemaskini Jenis Program.' };
+    }
+    const trimmed = newNama.trim();
+    if (!trimmed) {
+      return { success: false, message: 'Sila masukkan nama Jenis Program yang sah.' };
+    }
+    if (oldNama === trimmed) {
+      return { success: true, message: `Tiada perubahan dibuat pada Jenis Program "${trimmed}".` };
+    }
+    const duplicate = jenisProgramList.some(
+      (jp) => jp !== oldNama && jp.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      return { success: false, message: `Jenis Program "${trimmed}" sudah wujud dalam senarai.` };
+    }
+    const nextList = jenisProgramList.map((jp) => (jp === oldNama ? trimmed : jp));
+    setJenisProgramList(nextList);
+    syncMasterDataToFirestore({ jenisProgramList: nextList });
+
+    const oldLower = oldNama.trim().toLowerCase();
+    const affectedProgramIds = rawPrograms
+      .filter((p) => (p.jenisProgram || '').trim().toLowerCase() === oldLower)
+      .map((p) => p.id);
+
+    if (affectedProgramIds.length > 0) {
+      setPrograms((prev) =>
+        prev.map((p) =>
+          (p.jenisProgram || '').trim().toLowerCase() === oldLower
+            ? { ...p, jenisProgram: trimmed }
+            : p
+        )
+      );
+      setSelectedProgram((prev) =>
+        prev && (prev.jenisProgram || '').trim().toLowerCase() === oldLower
+          ? { ...prev, jenisProgram: trimmed }
+          : prev
+      );
+      // Persist cascaded update to Firestore programs in chunks of 400
+      for (let i = 0; i < affectedProgramIds.length; i += 400) {
+        const chunk = affectedProgramIds.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((pid) => {
+          batch.update(doc(db, 'programs', pid), { jenisProgram: trimmed });
+        });
+        batch.commit().catch((err) => {
+          handleFirestoreError(err, { operation: OperationType.UPDATE, path: 'programs' });
+        });
+      }
+    }
+
+    setFilters((prev) =>
+      (prev.jenisProgram || '').trim().toLowerCase() === oldLower
+        ? { ...prev, jenisProgram: trimmed }
+        : prev
+    );
+
+    logActivity({
+      action_type: 'UPDATE',
+      module_name: 'Portal Admin',
+      activity_description: `Updated Jenis Program "${oldNama}" -> "${trimmed}" (${affectedProgramIds.length} programs synced)`,
+      record_id: trimmed,
+      status: 'SUCCESS',
+    });
+
+    return {
+      success: true,
+      message:
+        affectedProgramIds.length > 0
+          ? `Jenis Program "${oldNama}" berjaya dikemaskini kepada "${trimmed}" dan diselaraskan ke ${affectedProgramIds.length} rekod program di semua halaman.`
+          : `Jenis Program "${oldNama}" berjaya dikemaskini kepada "${trimmed}" di semua halaman berkaitan.`,
+    };
+  };
+
+  const deleteJenisProgram = (nama: string): { success: boolean; message?: string } => {
+    if (!currentUser || !isSuperAdmin) {
+      return { success: false, message: 'Akses ditolak. Hanya Super Admin dibenarkan memadam Jenis Program.' };
+    }
+    if (!jenisProgramList.includes(nama)) {
+      return { success: false, message: `Jenis Program "${nama}" tidak ditemui.` };
+    }
+    const nextList = jenisProgramList.filter((jp) => jp !== nama);
+    setJenisProgramList(nextList);
+    syncMasterDataToFirestore({ jenisProgramList: nextList });
+    setFilters((prev) =>
+      (prev.jenisProgram || '').trim().toLowerCase() === nama.trim().toLowerCase()
+        ? { ...prev, jenisProgram: '' }
+        : prev
+    );
+    logActivity({
+      action_type: 'DELETE',
+      module_name: 'Portal Admin',
+      activity_description: `Deleted Jenis Program "${nama}"`,
+      record_id: nama,
+      status: 'SUCCESS',
+    });
+    return { success: true, message: `Jenis Program "${nama}" telah berjaya dipadam daripada senarai Data Induk.` };
+  };
+
   const addJawatan = (nama: string): { success: boolean; message?: string } => {
     if (!currentUser || !isSuperAdmin) {
       return { success: false, message: 'Akses ditolak. Hanya Super Admin dibenarkan menambah Jawatan.' };
@@ -5291,6 +5447,40 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         action_type: 'UPLOAD',
         module_name: 'Portal Admin',
         activity_description: `Bulk imported ${added} Status Program records`,
+        record_id: `${added} records`,
+        status: 'SUCCESS',
+      });
+    }
+    return { success: true, added };
+  };
+
+  const importJenisProgramBulk = (items: string[]) => {
+    if (!currentUser || currentUser.role !== 'SUPER_ADMIN') {
+      return { success: false, added: 0, message: 'Hanya Super Admin dibenarkan mengimport Jenis Program.' };
+    }
+    const seen = new Set(jenisProgramList.map((j) => j.trim().toLowerCase()));
+    const nextList = [...jenisProgramList];
+    let added = 0;
+    items.forEach((raw) => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        nextList.push(trimmed);
+        added++;
+      }
+    });
+    if (nextList.length === jenisProgramList.length && items.length === 0) {
+      return { success: false, added: 0, message: 'Tiada Jenis Program yang sah ditemui.' };
+    }
+    if (added > 0) {
+      setJenisProgramList(nextList);
+      syncMasterDataToFirestore({ jenisProgramList: nextList });
+      logActivity({
+        action_type: 'UPLOAD',
+        module_name: 'Portal Admin',
+        activity_description: `Bulk imported ${added} Jenis Program records`,
         record_id: `${added} records`,
         status: 'SUCCESS',
       });
@@ -6033,6 +6223,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         pegawaiList,
         sumberKewanganList,
         statusProgramList,
+        jenisProgramList,
         jawatanList,
         addKluster,
         updateKluster,
@@ -6052,6 +6243,9 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addStatusProgram,
         updateStatusProgram,
         deleteStatusProgram,
+        addJenisProgram,
+        updateJenisProgram,
+        deleteJenisProgram,
         addJawatan,
         updateJawatan,
         deleteJawatan,
@@ -6061,6 +6255,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
         importJabatanBulk,
         importSumberKewanganBulk,
         importStatusProgramBulk,
+        importJenisProgramBulk,
         importJawatanBulk,
         selectedFinanceYear,
         setSelectedFinanceYear,

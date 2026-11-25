@@ -124,6 +124,7 @@
         "jabatanMap": { "type": "object" },
         "sumberKewanganList": { "type": "array" },
         "statusProgramList": { "type": "array" },
+        "jenisProgramList": { "type": "array" },
         "jawatanList": { "type": "array" },
         "budgetRates": { "type": "object" },
         "monitoringSettings": { "type": "object" },

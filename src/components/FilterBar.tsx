@@ -4,7 +4,6 @@ import {
   PUSAT_LIST,
   JABATAN_MAP,
   ALL_JABATAN_LIST,
-  JENIS_PROGRAM_LIST,
   PEGAWAI_LIST,
   NEGERI_LIST,
   BULAN_LIST,
@@ -37,9 +36,20 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     pegawaiList,
     sumberKewanganList,
     statusProgramList,
+    jenisProgramList,
     availableFinanceYears,
     filterScope,
   } = useProgramContext();
+
+  const availableJenisProgram = useMemo(() => {
+    const set = new Set<string>(jenisProgramList || []);
+    programs.forEach((p) => {
+      if (p.jenisProgram && p.jenisProgram.trim()) {
+        set.add(p.jenisProgram.trim());
+      }
+    });
+    return Array.from(set);
+  }, [jenisProgramList, programs]);
 
   const currentFinanceYearStr = useMemo(() => String(getCurrentFinanceYear()), []);
 
@@ -270,7 +280,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           </div>
         )}
 
-        {/* 3. JENIS PROGRAM (22 Jenis Program Rasmi IAB) */}
+        {/* 3. JENIS PROGRAM (Jenis Program Rasmi IAB daripada Data Induk) */}
         <div>
           <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">
             Jenis Program
@@ -280,8 +290,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             onChange={(e) => setFilter('jenisProgram', e.target.value)}
             className="w-full text-xs py-2 px-2.5 bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-800"
           >
-            <option value="">Semua Jenis Program (22)</option>
-            {JENIS_PROGRAM_LIST.map((jenis) => (
+            <option value="">Semua Jenis Program ({availableJenisProgram.length})</option>
+            {availableJenisProgram.map((jenis) => (
               <option key={jenis} value={jenis}>
                 {jenis}
               </option>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useProgramContext } from '../context/ProgramContext';
 import { Pegawai, ProgramItem } from '../types/program';
 import { getStatusConfig } from '../utils/formatters';
 import {
@@ -37,6 +38,7 @@ export const OrgProgramCalendar: React.FC<OrgProgramCalendarProps> = ({
   jabatanOptions,
   onViewProgram,
 }) => {
+  const { jenisProgramList, statusProgramList } = useProgramContext();
   const [calendarMode, setCalendarMode] = useState<CalendarMode>('BULANAN');
   const [calendarCursor, setCalendarCursor] = useState<Date>(() => startOfDay(new Date()));
   const [filterJabatan, setFilterJabatan] = useState<string>('SEMUA');
@@ -45,17 +47,17 @@ export const OrgProgramCalendar: React.FC<OrgProgramCalendarProps> = ({
   const [filterJenis, setFilterJenis] = useState<string>('SEMUA');
 
   const filterLists = useMemo(() => {
-    const statuses = new Set<string>();
-    const jenis = new Set<string>();
+    const statuses = new Set<string>((statusProgramList || []).map((s) => s.trim().toUpperCase()).filter(Boolean));
+    const jenis = new Set<string>((jenisProgramList || []).map((j) => j.trim()).filter(Boolean));
     programs.forEach((p) => {
       if (p.statusProgram) statuses.add(p.statusProgram.trim().toUpperCase());
       if (p.jenisProgram) jenis.add(p.jenisProgram.trim());
     });
     return {
       statuses: Array.from(statuses).sort(),
-      jenis: Array.from(jenis).sort(),
+      jenis: Array.from(jenis),
     };
-  }, [programs]);
+  }, [programs, jenisProgramList, statusProgramList]);
 
   const sortedOfficers = useMemo(() => {
     return [...officers].sort((a, b) => a.nama.localeCompare(b.nama));

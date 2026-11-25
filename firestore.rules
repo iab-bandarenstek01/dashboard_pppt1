@@ -167,9 +167,10 @@ service cloud.firestore {
       return docId == 'settings'
         ? data.keys().hasOnly([
             'klusterList', 'klusterMap', 'pusatList', 'jabatanMap',
-            'sumberKewanganList', 'statusProgramList', 'jawatanList',
+            'sumberKewanganList', 'statusProgramList', 'jenisProgramList', 'jawatanList',
             'budgetRates', 'monitoringSettings'
           ])
+          && (!('jenisProgramList' in data) || (data.jenisProgramList is list && data.jenisProgramList.size() <= 200))
         : (docId == 'peruntukan_fasa' && data.keys().hasOnly(['list']) && data.list is list && data.list.size() <= 100);
     }
 
