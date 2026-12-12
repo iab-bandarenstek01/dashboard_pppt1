@@ -156,8 +156,8 @@ interface ProgramContextType {
   setIsExportOpen: (open: boolean) => void;
   programToEdit: ProgramItem | null;
   setProgramToEdit: (prog: ProgramItem | null) => void;
-  activeTab: 'welcome' | 'selamatDatang' | 'dashboard' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki';
-  setActiveTab: (tab: 'welcome' | 'selamatDatang' | 'dashboard' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki') => void;
+  activeTab: 'welcome' | 'selamatDatang' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki';
+  setActiveTab: (tab: 'welcome' | 'selamatDatang' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki') => void;
 
   // Program CRUD
   addProgram: (data: Omit<ProgramItem, 'id'>) => { success: boolean; message?: string };
@@ -401,13 +401,30 @@ export const DEFAULT_MONITORING_SETTINGS: MonitoringSettings = {
   enableSecurityAlerts: true,
 };
 
+export const IAB_BUDGET_LOCATIONS = [
+  'IAB Induk',
+  'IAB Cawangan Genting Highlands',
+  'IAB Cawangan Utara',
+  'IAB Cawangan Sarawak',
+  'IAB Cawangan Sabah',
+] as const;
+
+const BASE_MAKAN_MINUM_RATES = {
+  sarapan: 7.2,
+  minumPagi: 5.4,
+  lunch: 13.5,
+  minumPetang: 5.4,
+  dinner: 13.5,
+};
+
 export const DEFAULT_BUDGET_RATES: BudgetRatesConfig = {
-  makanMinum: {
-    sarapan: 7.2,
-    minumPagi: 5.4,
-    lunch: 13.5,
-    minumPetang: 5.4,
-    dinner: 13.5,
+  makanMinum: { ...BASE_MAKAN_MINUM_RATES },
+  makanMinumByLocation: {
+    'IAB Induk': { ...BASE_MAKAN_MINUM_RATES },
+    'IAB Cawangan Genting Highlands': { ...BASE_MAKAN_MINUM_RATES },
+    'IAB Cawangan Utara': { ...BASE_MAKAN_MINUM_RATES },
+    'IAB Cawangan Sarawak': { ...BASE_MAKAN_MINUM_RATES },
+    'IAB Cawangan Sabah': { ...BASE_MAKAN_MINUM_RATES },
   },
   dobi: {
     inapanIabi: 10.0,
@@ -418,6 +435,44 @@ export const DEFAULT_BUDGET_RATES: BudgetRatesConfig = {
     iabcsbh: 10.0,
   },
 };
+
+export function normalizeBudgetRates(raw?: Partial<BudgetRatesConfig> | null): BudgetRatesConfig {
+  const sanitizeMakan = (src?: Partial<BudgetRatesConfig['makanMinum']>, fallback = BASE_MAKAN_MINUM_RATES) => ({
+    sarapan: Math.max(0, Number(src?.sarapan ?? fallback.sarapan) || 0),
+    minumPagi: Math.max(0, Number(src?.minumPagi ?? fallback.minumPagi) || 0),
+    lunch: Math.max(0, Number(src?.lunch ?? fallback.lunch) || 0),
+    minumPetang: Math.max(0, Number(src?.minumPetang ?? fallback.minumPetang) || 0),
+    dinner: Math.max(0, Number(src?.dinner ?? fallback.dinner) || 0),
+  });
+
+  const baseMakan = sanitizeMakan(raw?.makanMinum, BASE_MAKAN_MINUM_RATES);
+  const byLoc: Record<string, typeof BASE_MAKAN_MINUM_RATES> = {};
+  IAB_BUDGET_LOCATIONS.forEach((loc) => {
+    byLoc[loc] = sanitizeMakan(raw?.makanMinumByLocation?.[loc], baseMakan);
+  });
+  if (raw?.makanMinumByLocation) {
+    Object.entries(raw.makanMinumByLocation).forEach(([loc, val]) => {
+      if (!byLoc[loc] && val) {
+        byLoc[loc] = sanitizeMakan(val, baseMakan);
+      }
+    });
+  }
+
+  return {
+    makanMinum: byLoc['IAB Induk'] || baseMakan,
+    makanMinumByLocation: byLoc,
+    dobi: {
+      inapanIabi: Math.max(0, Number(raw?.dobi?.inapanIabi ?? DEFAULT_BUDGET_RATES.dobi.inapanIabi) || 0),
+      bestari: Math.max(0, Number(raw?.dobi?.bestari ?? DEFAULT_BUDGET_RATES.dobi.bestari) || 0),
+      eksekutif: Math.max(0, Number(raw?.dobi?.eksekutif ?? DEFAULT_BUDGET_RATES.dobi.eksekutif) || 0),
+      iabcu: Math.max(0, Number(raw?.dobi?.iabcu ?? DEFAULT_BUDGET_RATES.dobi.iabcu) || 0),
+      iabcswk: Math.max(0, Number(raw?.dobi?.iabcswk ?? DEFAULT_BUDGET_RATES.dobi.iabcswk) || 0),
+      iabcsbh: Math.max(0, Number(raw?.dobi?.iabcsbh ?? DEFAULT_BUDGET_RATES.dobi.iabcsbh) || 0),
+    },
+    updatedAt: raw?.updatedAt,
+    updatedBy: raw?.updatedBy,
+  };
+}
 
 const INITIAL_FASA_PERUNTUKAN: FasaPeruntukanRecord[] = [
   {
@@ -843,15 +898,10 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const saved = localStorage.getItem(STORAGE_BUDGET_RATES);
       if (saved) {
         const parsed = JSON.parse(saved);
-        return {
-          makanMinum: { ...DEFAULT_BUDGET_RATES.makanMinum, ...(parsed?.makanMinum || {}) },
-          dobi: { ...DEFAULT_BUDGET_RATES.dobi, ...(parsed?.dobi || {}) },
-          updatedAt: parsed?.updatedAt,
-          updatedBy: parsed?.updatedBy,
-        };
+        return normalizeBudgetRates(parsed);
       }
     } catch {}
-    return DEFAULT_BUDGET_RATES;
+    return normalizeBudgetRates(DEFAULT_BUDGET_RATES);
   });
 
   // Jabatan Allocations, Pullbacks & Pusat-Jabatan Messages
@@ -893,7 +943,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [programToEdit, setProgramToEdit] = useState<ProgramItem | null>(null);
-  const [activeTab, setActiveTabState] = useState<'welcome' | 'selamatDatang' | 'dashboard' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki'>('welcome');
+  const [activeTab, setActiveTabState] = useState<'welcome' | 'selamatDatang' | 'bersepadu' | 'perincian' | 'analisisPegawai' | 'pengiraan' | 'pusat' | 'jabatan' | 'pegawai' | 'iabAll' | 'klusterProfesional' | 'klusterLatihan' | 'admin' | 'monitoring' | 'peruntukan' | 'perbelanjaan' | 'subwaran' | 'baki'>('welcome');
 
   const [notificationPopup, setNotificationPopup] = useState<NotificationPopupState>({
     isOpen: false,
@@ -1162,12 +1212,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
               if (Array.isArray(data?.jenisProgramList)) setJenisProgramList(data.jenisProgramList);
               if (data?.jawatanList) setJawatanList(data.jawatanList);
               if (data?.budgetRates) {
-                setBudgetRates({
-                  makanMinum: { ...DEFAULT_BUDGET_RATES.makanMinum, ...(data.budgetRates.makanMinum || {}) },
-                  dobi: { ...DEFAULT_BUDGET_RATES.dobi, ...(data.budgetRates.dobi || {}) },
-                  updatedAt: data.budgetRates.updatedAt,
-                  updatedBy: data.budgetRates.updatedBy,
-                });
+                setBudgetRates(normalizeBudgetRates(data.budgetRates));
               }
               if (data?.monitoringSettings) {
                 setMonitoringSettings({
@@ -1736,7 +1781,7 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Wrapper for setActiveTab that logs navigation & page duration automatically
   const setActiveTab: ProgramContextType['setActiveTab'] = (nextTab) => {
-    const resolvedTab = !currentUser && nextTab === 'dashboard' ? 'admin' : nextTab;
+    const resolvedTab = nextTab;
     const prevTab = pageVisitRef.current.tab;
     const nowMs = Date.now();
     const elapsedSec = Math.max(0, Math.round((nowMs - pageVisitRef.current.enteredAtMs) / 1000));
@@ -1850,11 +1895,42 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
       fbUid = cred.user.uid;
     } catch (err: any) {
       const code = err?.code || '';
+      console.warn('[Firebase Auth] Login error:', code, err?.message);
+
       if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
         return {
           success: false,
           message:
             'Kaedah log masuk Email/Password belum diaktifkan dalam Firebase Console. Sila aktifkan di Authentication → Sign-in method.',
+        };
+      }
+
+      if (code === 'auth/unauthorized-domain') {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+        return {
+          success: false,
+          message: `Domain "${currentHost}" belum dibenarkan dalam Firebase Auth. Sila tambah domain ini di Firebase Console → Authentication → Settings → Authorized domains.`,
+        };
+      }
+
+      if (code === 'auth/invalid-api-key' || code === 'auth/api-key-not-valid.-please-pass-a-valid-api-key.') {
+        return {
+          success: false,
+          message: 'Kunci API Firebase tidak sah atau disekat. Sila semak konfigurasi Firebase projek anda.',
+        };
+      }
+
+      if (code === 'auth/network-request-failed') {
+        return {
+          success: false,
+          message: 'Ralat rangkaian semasa menghubungi Firebase Authentication. Sila semak sambungan internet anda.',
+        };
+      }
+
+      if (code === 'auth/user-disabled') {
+        return {
+          success: false,
+          message: 'Akaun ini telah dinyahaktifkan dalam Firebase Authentication.',
         };
       }
 
@@ -1868,16 +1944,25 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const bootCred = await createUserWithEmailAndPassword(auth, authEmail, fbPass);
           fbUid = bootCred.user.uid;
         } catch (bootErr: any) {
-          if (bootErr?.code === 'auth/operation-not-allowed') {
+          const bootCode = bootErr?.code || '';
+          console.warn('[Firebase Auth] Bootstrap AMAN error:', bootCode, bootErr?.message);
+          if (bootCode === 'auth/operation-not-allowed' || bootCode === 'auth/configuration-not-found') {
             return {
               success: false,
               message:
                 'Kaedah log masuk Email/Password belum diaktifkan dalam Firebase Console. Sila aktifkan di Authentication → Sign-in method.',
             };
           }
+          if (bootCode === 'auth/email-already-in-use') {
+            return {
+              success: false,
+              message:
+                'Akaun AMAN sudah wujud dalam Firebase Auth dengan kata laluan yang berbeza. Sila gunakan kata laluan terkini atau tetapkan semula akaun aman@iab.internal di Firebase Console → Authentication → Users.',
+            };
+          }
           return {
             success: false,
-            message: 'ID Pengguna atau Kata Laluan tidak sah. Sila cuba lagi.',
+            message: `Gagal log masuk atau mengaktifkan akaun AMAN (${bootCode || 'ralat tidak diketahui'}).`,
           };
         }
       } else {
@@ -1886,7 +1971,9 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
           message:
             code === 'auth/too-many-requests'
               ? 'Terlalu banyak percubaan gagal. Sila tunggu sebentar dan cuba lagi.'
-              : 'ID Pengguna atau Kata Laluan tidak sah. Sila pastikan akaun telah disegerakkan ke Firebase Auth oleh Super Admin.',
+              : cleanId === 'AMAN'
+              ? 'Kata laluan bagi ID "AMAN" tidak sah. Jika ini pangkalan data Firebase baharu, cuba kata laluan lalai "AMAN", atau semak pengguna aman@iab.internal di Firebase Console → Authentication.'
+              : 'ID Pengguna atau Kata Laluan tidak sah. Pastikan akaun telah dicipta/disegerakkan ke Firebase Auth oleh Super Admin (log masuk sebagai Super Admin AMAN dahulu untuk tetapan awal projek Firebase baharu).',
         };
       }
     }
@@ -6128,25 +6215,11 @@ export const ProgramProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!currentUser || !isSuperAdmin) {
       return { success: false, message: 'Hanya Super Admin dibenarkan mengubah kadar RM seunit.' };
     }
-    const sanitizedRates: BudgetRatesConfig = {
-      makanMinum: {
-        sarapan: Math.max(0, Number(newRates.makanMinum.sarapan) || 0),
-        minumPagi: Math.max(0, Number(newRates.makanMinum.minumPagi) || 0),
-        lunch: Math.max(0, Number(newRates.makanMinum.lunch) || 0),
-        minumPetang: Math.max(0, Number(newRates.makanMinum.minumPetang) || 0),
-        dinner: Math.max(0, Number(newRates.makanMinum.dinner) || 0),
-      },
-      dobi: {
-        inapanIabi: Math.max(0, Number(newRates.dobi.inapanIabi) || 0),
-        bestari: Math.max(0, Number(newRates.dobi.bestari) || 0),
-        eksekutif: Math.max(0, Number(newRates.dobi.eksekutif) || 0),
-        iabcu: Math.max(0, Number(newRates.dobi.iabcu) || 0),
-        iabcswk: Math.max(0, Number(newRates.dobi.iabcswk) || 0),
-        iabcsbh: Math.max(0, Number(newRates.dobi.iabcsbh) || 0),
-      },
+    const sanitizedRates = normalizeBudgetRates({
+      ...newRates,
       updatedAt: new Date().toISOString().slice(0, 10),
       updatedBy: currentUser.name || currentUser.id,
-    };
+    });
     setBudgetRates(sanitizedRates);
     syncMasterDataToFirestore({ budgetRates: sanitizedRates });
     logActivity({

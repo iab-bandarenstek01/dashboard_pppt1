@@ -356,14 +356,17 @@ export interface SubwaranRecord {
   createdAt?: string;
 }
 
+export interface MakanMinumRates {
+  sarapan: number;
+  minumPagi: number;
+  lunch: number;
+  minumPetang: number;
+  dinner: number;
+}
+
 export interface BudgetRatesConfig {
-  makanMinum: {
-    sarapan: number;
-    minumPagi: number;
-    lunch: number;
-    minumPetang: number;
-    dinner: number;
-  };
+  makanMinum: MakanMinumRates;
+  makanMinumByLocation?: Record<string, MakanMinumRates>;
   dobi: {
     inapanIabi: number;
     bestari: number;

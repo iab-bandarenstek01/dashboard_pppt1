@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useProgramContext, DEFAULT_BUDGET_RATES } from '../context/ProgramContext';
-import { BudgetRatesConfig } from '../types/program';
+import { useProgramContext, DEFAULT_BUDGET_RATES, normalizeBudgetRates } from '../context/ProgramContext';
+import { BudgetRatesConfig, MakanMinumRates } from '../types/program';
 import { formatRM } from '../utils/formatters';
 import { ALL_JABATAN_LIST } from '../data/constants';
 import {
@@ -119,6 +119,29 @@ const formatRMNoSpace = (val: number): string => {
   return `RM${formatRM(num)}`;
 };
 
+const getLocationMakanRates = (rates: BudgetRatesConfig, loc: IabLocation): MakanMinumRates => {
+  return rates.makanMinumByLocation?.[loc] || rates.makanMinum;
+};
+
+const formatIsoToDisplayDate = (iso: string): string => {
+  const trimmed = (iso || '').trim();
+  if (!trimmed) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return trimmed;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+};
+
+const computeHotelDaysDiff = (startIso: string, endIso: string): string => {
+  const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec((startIso || '').trim());
+  const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec((endIso || '').trim());
+  if (!m1 || !m2) return '';
+  const utc1 = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const utc2 = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  if (utc2 < utc1) return '';
+  const diffDays = Math.round((utc2 - utc1) / 86400000);
+  return String(diffDays === 0 ? 1 : diffDays);
+};
+
 const loadImageAsDataUrl = (src: string): Promise<string | null> =>
   new Promise((resolve) => {
     const img = new Image();
@@ -195,6 +218,10 @@ export const PengiraanBajetPage: React.FC = () => {
     currentUser?.jabatan && currentUser.jabatan !== 'SEMUA JABATAN' ? currentUser.jabatan : ''
   );
   const [programTempat, setProgramTempat] = useState<string>(() => selectedIabLocation.toUpperCase());
+  const [hotelTarikhMula, setHotelTarikhMula] = useState<string>('');
+  const [hotelTarikhAkhir, setHotelTarikhAkhir] = useState<string>('');
+  const [hotelTempoh, setHotelTempoh] = useState<string>('');
+  const [hotelTempat, setHotelTempat] = useState<string>('');
   const [isCustomJabatanMode, setIsCustomJabatanMode] = useState(false);
   const [isMobileMetaOpen, setIsMobileMetaOpen] = useState(false);
   const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'readable'>('fit');
@@ -202,6 +229,35 @@ export const PengiraanBajetPage: React.FC = () => {
   useEffect(() => {
     setProgramTempat(selectedIabLocation.toUpperCase());
   }, [selectedIabLocation]);
+
+  const handleHotelTarikhMulaChange = (val: string) => {
+    setHotelTarikhMula(val);
+    const autoDays = computeHotelDaysDiff(val, hotelTarikhAkhir);
+    if (autoDays) setHotelTempoh(autoDays);
+  };
+
+  const handleHotelTarikhAkhirChange = (val: string) => {
+    setHotelTarikhAkhir(val);
+    const autoDays = computeHotelDaysDiff(hotelTarikhMula, val);
+    if (autoDays) setHotelTempoh(autoDays);
+  };
+
+  const formattedHotelTarikh = useMemo(() => {
+    const startDisp = formatIsoToDisplayDate(hotelTarikhMula);
+    const endDisp = formatIsoToDisplayDate(hotelTarikhAkhir);
+    const tempohClean = hotelTempoh.trim();
+    const tempohSuffix = tempohClean ? ` (${tempohClean} hari)` : '';
+    if (startDisp && endDisp) {
+      return `${startDisp} - ${endDisp}${tempohSuffix}`;
+    }
+    if (startDisp) {
+      return `${startDisp}${tempohSuffix}`;
+    }
+    if (endDisp) {
+      return `${endDisp}${tempohSuffix}`;
+    }
+    return tempohClean ? `(${tempohClean} hari)` : '-';
+  }, [hotelTarikhMula, hotelTarikhAkhir, hotelTempoh]);
 
   // Responsive scaling for A4 Portrait preview sheet (794px x 1123px @ 96dpi)
   const previewContainerRef = useRef<HTMLDivElement>(null);
@@ -241,13 +297,13 @@ export const PengiraanBajetPage: React.FC = () => {
   }, [isPreviewOpen]);
 
   // Local editable unit-rate draft for Super Admin
-  const [rateDraft, setRateDraft] = useState<BudgetRatesConfig>(budgetRates);
+  const [rateDraft, setRateDraft] = useState<BudgetRatesConfig>(() => normalizeBudgetRates(budgetRates));
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
 
   useEffect(() => {
-    setRateDraft(budgetRates);
+    setRateDraft(normalizeBudgetRates(budgetRates));
   }, [budgetRates]);
 
   // Yellow-cell inputs (editable by any user / pelawat / admin / super admin)
@@ -345,9 +401,12 @@ export const PengiraanBajetPage: React.FC = () => {
 
   const hasUnsavedRateChanges = useMemo(() => {
     if (!isSuperAdmin) return false;
+    const normDraft = normalizeBudgetRates(rateDraft);
+    const normSaved = normalizeBudgetRates(budgetRates);
     return (
-      JSON.stringify(rateDraft.makanMinum) !== JSON.stringify(budgetRates.makanMinum) ||
-      JSON.stringify(rateDraft.dobi) !== JSON.stringify(budgetRates.dobi)
+      JSON.stringify(normDraft.makanMinumByLocation) !== JSON.stringify(normSaved.makanMinumByLocation) ||
+      JSON.stringify(normDraft.makanMinum) !== JSON.stringify(normSaved.makanMinum) ||
+      JSON.stringify(normDraft.dobi) !== JSON.stringify(normSaved.dobi)
     );
   }, [isSuperAdmin, rateDraft, budgetRates]);
 
@@ -363,12 +422,13 @@ export const PengiraanBajetPage: React.FC = () => {
     const defs: Array<{ key: MakanKey; label: string }> = [
       { key: 'sarapan', label: 'Sarapan' },
       { key: 'minumPagi', label: 'Minum pagi' },
-      { key: 'lunch', label: 'Lunch' },
+      { key: 'lunch', label: 'Makan Tengah hari' },
       { key: 'minumPetang', label: 'Minum Petang' },
-      { key: 'dinner', label: 'Dinner' },
+      { key: 'dinner', label: 'Makan Malam' },
     ];
+    const locRates = getLocationMakanRates(activeRates, selectedIabLocation);
     return defs.map((d) => {
-      const rm = Number(activeRates.makanMinum[d.key]) || 0;
+      const rm = Number(locRates[d.key]) || 0;
       const peserta = Number(activeMakanInputs[d.key]?.peserta) || 0;
       const bilHari = Number(activeMakanInputs[d.key]?.bilHari) || 0;
       return {
@@ -380,7 +440,7 @@ export const PengiraanBajetPage: React.FC = () => {
         jumlah: rm * peserta * bilHari,
       };
     });
-  }, [activeRates, activeMakanInputs]);
+  }, [activeRates, activeMakanInputs, selectedIabLocation]);
 
   const makanSubtotal = useMemo(
     () => makanRows.reduce((sum, r) => sum + r.jumlah, 0),
@@ -491,10 +551,19 @@ export const PengiraanBajetPage: React.FC = () => {
   const handleMakanRateChange = (key: MakanKey, val: string) => {
     if (!isSuperAdmin) return;
     const num = Math.max(0, parseFloat(val) || 0);
-    setRateDraft((prev) => ({
-      ...prev,
-      makanMinum: { ...prev.makanMinum, [key]: num },
-    }));
+    setRateDraft((prev) => {
+      const normalized = normalizeBudgetRates(prev);
+      const currentLocRates = getLocationMakanRates(normalized, selectedIabLocation);
+      const nextLocRates = { ...currentLocRates, [key]: num };
+      return {
+        ...normalized,
+        makanMinum: selectedIabLocation === 'IAB Induk' ? nextLocRates : normalized.makanMinum,
+        makanMinumByLocation: {
+          ...(normalized.makanMinumByLocation || {}),
+          [selectedIabLocation]: nextLocRates,
+        },
+      };
+    });
   };
 
   const handleDobiRateChange = (key: DobiKey, val: string) => {
@@ -512,7 +581,7 @@ export const PengiraanBajetPage: React.FC = () => {
     if (res.success) {
       setSaveNotice({
         type: 'success',
-        text: 'Kadar kos seunit (RM) berjaya disimpan dan diselaraskan kepada semua pengguna.',
+        text: `Kadar kos seunit (RM) bagi lokasi ${selectedIabLocation} berjaya disimpan dan diselaraskan kepada semua pengguna.`,
       });
       setTimeout(() => setSaveNotice(null), 4000);
     } else {
@@ -525,8 +594,9 @@ export const PengiraanBajetPage: React.FC = () => {
 
   const handleResetRatesToDefault = () => {
     if (!isSuperAdmin) return;
-    setRateDraft(DEFAULT_BUDGET_RATES);
-    const res = updateBudgetRates(DEFAULT_BUDGET_RATES);
+    const defaultNorm = normalizeBudgetRates(DEFAULT_BUDGET_RATES);
+    setRateDraft(defaultNorm);
+    const res = updateBudgetRates(defaultNorm);
     if (res.success) {
       setSaveNotice({
         type: 'success',
@@ -604,10 +674,17 @@ export const PengiraanBajetPage: React.FC = () => {
 
   const handleExportExcel = (targetMode: CalcMode) => {
     const wb = XLSX.utils.book_new();
-    const resolvedTempat = (programTempat.trim() || selectedIabLocation).toUpperCase();
+    const resolvedTempat =
+      targetMode === 'hotel'
+        ? hotelTempat.trim()
+          ? hotelTempat.trim().toUpperCase()
+          : '-'
+        : (programTempat.trim() || selectedIabLocation).toUpperCase();
+    const resolvedDate =
+      targetMode === 'hotel' ? formattedHotelTarikh : programDate.trim() || '-';
     const metaRows: (string | number)[][] = [
       ['NAMA PROGRAM:', programRefTitle.trim() || '-'],
-      ['TARIKH:', programDate.trim() || '-'],
+      ['TARIKH:', resolvedDate],
       ['JABATAN:', programJabatan.trim() || '-'],
       ['TEMPAT:', resolvedTempat],
       [],
@@ -811,7 +888,12 @@ export const PengiraanBajetPage: React.FC = () => {
                 fontStyle: 'bold' as const,
               },
             },
-            { content: programDate.trim() || '-' },
+            {
+              content:
+                targetMode === 'hotel'
+                  ? formattedHotelTarikh
+                  : programDate.trim() || '-',
+            },
           ],
           [
             {
@@ -831,7 +913,14 @@ export const PengiraanBajetPage: React.FC = () => {
                 fontStyle: 'bold' as const,
               },
             },
-            { content: (programTempat.trim() || selectedIabLocation).toUpperCase() },
+            {
+              content:
+                targetMode === 'hotel'
+                  ? hotelTempat.trim()
+                    ? hotelTempat.trim().toUpperCase()
+                    : '-'
+                  : (programTempat.trim() || selectedIabLocation).toUpperCase(),
+            },
           ],
         ],
         theme: 'grid',
@@ -1804,9 +1893,9 @@ export const PengiraanBajetPage: React.FC = () => {
                             inputMode="decimal"
                             step="0.10"
                             min="0"
-                            value={rateDraft.makanMinum[row.key]}
+                            value={getLocationMakanRates(rateDraft, selectedIabLocation)[row.key]}
                             onChange={(e) => handleMakanRateChange(row.key, e.target.value)}
-                            aria-label={`Kadar RM ${row.label}`}
+                            aria-label={`Kadar RM ${row.label} (${selectedIabLocation})`}
                             className="w-full min-h-[44px] px-2.5 rounded-lg border border-blue-300 bg-blue-50 text-right text-sm font-bold text-blue-900 focus:outline-2 focus:outline-blue-600 tabular-nums"
                           />
                         ) : (
@@ -1880,9 +1969,9 @@ export const PengiraanBajetPage: React.FC = () => {
                               type="number"
                               step="0.10"
                               min="0"
-                              value={rateDraft.makanMinum[row.key]}
+                              value={getLocationMakanRates(rateDraft, selectedIabLocation)[row.key]}
                               onChange={(e) => handleMakanRateChange(row.key, e.target.value)}
-                              aria-label={`Kadar RM ${row.label}`}
+                              aria-label={`Kadar RM ${row.label} (${selectedIabLocation})`}
                               className="w-full h-10 px-2.5 rounded-lg border border-blue-300 bg-blue-50/70 text-right font-semibold text-blue-900 focus:bg-white focus:outline-2 focus:outline-blue-600 tabular-nums"
                             />
                           ) : (
@@ -2642,118 +2731,266 @@ export const PengiraanBajetPage: React.FC = () => {
               </div>
 
               {/* Medan Tambahan: NAMA PROGRAM, TARIKH, JABATAN, TEMPAT (Boleh lipat pada mobile) */}
-              <div
-                className={`${
-                  isMobileMetaOpen ? 'grid' : 'hidden sm:grid'
-                } grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 pt-1 sm:pt-0`}
-              >
-                <div>
-                  <label
-                    htmlFor="preview-nama-program"
-                    className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
-                  >
-                    Nama Program
-                  </label>
-                  <input
-                    id="preview-nama-program"
-                    type="text"
-                    value={programRefTitle}
-                    onChange={(e) => setProgramRefTitle(e.target.value)}
-                    placeholder="Contoh: Kursus Kepimpinan..."
-                    className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="preview-tarikh"
-                    className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
-                  >
-                    Tarikh
-                  </label>
-                  <input
-                    id="preview-tarikh"
-                    type="text"
-                    value={programDate}
-                    onChange={(e) => setProgramDate(e.target.value)}
-                    placeholder="Contoh: 15 - 17/11/2026"
-                    className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
+              {previewOption === 'makanDobi' ? (
+                <div
+                  className={`${
+                    isMobileMetaOpen ? 'grid' : 'hidden sm:grid'
+                  } grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 pt-1 sm:pt-0`}
+                >
+                  <div>
                     <label
-                      htmlFor="preview-jabatan"
-                      className="block text-[11px] font-bold text-slate-700 uppercase"
+                      htmlFor="preview-nama-program"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
                     >
-                      Jabatan
+                      Nama Program
                     </label>
-                    {isCustomJabatanMode && (
-                      <button
-                        type="button"
-                        onClick={() => setIsCustomJabatanMode(false)}
-                        className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                    <input
+                      id="preview-nama-program"
+                      type="text"
+                      value={programRefTitle}
+                      onChange={(e) => setProgramRefTitle(e.target.value)}
+                      placeholder="Contoh: Kursus Kepimpinan..."
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="preview-tarikh"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Tarikh
+                    </label>
+                    <input
+                      id="preview-tarikh"
+                      type="text"
+                      value={programDate}
+                      onChange={(e) => setProgramDate(e.target.value)}
+                      placeholder="Contoh: 15 - 17/11/2026"
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="preview-jabatan"
+                        className="block text-[11px] font-bold text-slate-700 uppercase"
                       >
-                        Pilih Senarai
-                      </button>
+                        Jabatan
+                      </label>
+                      {isCustomJabatanMode && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomJabatanMode(false)}
+                          className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Pilih Senarai
+                        </button>
+                      )}
+                    </div>
+                    {isCustomJabatanMode ? (
+                      <input
+                        id="preview-jabatan"
+                        type="text"
+                        value={programJabatan}
+                        onChange={(e) => setProgramJabatan(e.target.value.toUpperCase())}
+                        placeholder="Taip nama jabatan..."
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
+                      />
+                    ) : (
+                      <select
+                        id="preview-jabatan"
+                        value={
+                          jabatanOptions.includes(programJabatan) || programJabatan === ''
+                            ? programJabatan
+                            : '__CUSTOM_VAL__'
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__MANUAL__') {
+                            setIsCustomJabatanMode(true);
+                          } else if (val !== '__CUSTOM_VAL__') {
+                            setProgramJabatan(val);
+                          }
+                        }}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-2 focus:outline-blue-600 cursor-pointer"
+                      >
+                        <option value="">-- Pilih Jabatan --</option>
+                        {programJabatan && !jabatanOptions.includes(programJabatan) && (
+                          <option value="__CUSTOM_VAL__">{programJabatan}</option>
+                        )}
+                        {jabatanOptions.map((jab) => (
+                          <option key={jab} value={jab}>
+                            {jab}
+                          </option>
+                        ))}
+                        <option value="__MANUAL__">+ Taip Nama Jabatan Lain...</option>
+                      </select>
                     )}
                   </div>
-                  {isCustomJabatanMode ? (
-                    <input
-                      id="preview-jabatan"
-                      type="text"
-                      value={programJabatan}
-                      onChange={(e) => setProgramJabatan(e.target.value.toUpperCase())}
-                      placeholder="Taip nama jabatan..."
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
-                    />
-                  ) : (
-                    <select
-                      id="preview-jabatan"
-                      value={
-                        jabatanOptions.includes(programJabatan) || programJabatan === ''
-                          ? programJabatan
-                          : '__CUSTOM_VAL__'
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === '__MANUAL__') {
-                          setIsCustomJabatanMode(true);
-                        } else if (val !== '__CUSTOM_VAL__') {
-                          setProgramJabatan(val);
-                        }
-                      }}
-                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-2 focus:outline-blue-600 cursor-pointer"
+                  <div>
+                    <label
+                      htmlFor="preview-tempat"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
                     >
-                      <option value="">-- Pilih Jabatan --</option>
-                      {programJabatan && !jabatanOptions.includes(programJabatan) && (
-                        <option value="__CUSTOM_VAL__">{programJabatan}</option>
+                      Tempat (Autofill Lokasi IAB)
+                    </label>
+                    <input
+                      id="preview-tempat"
+                      type="text"
+                      value={programTempat}
+                      onChange={(e) => setProgramTempat(e.target.value.toUpperCase())}
+                      placeholder="Contoh: IAB CAWANGAN UTARA"
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={`${
+                    isMobileMetaOpen ? 'grid' : 'hidden sm:grid'
+                  } grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 sm:gap-2.5 pt-1 sm:pt-0`}
+                >
+                  <div className="lg:col-span-3">
+                    <label
+                      htmlFor="preview-nama-program-hotel"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Nama Program
+                    </label>
+                    <input
+                      id="preview-nama-program-hotel"
+                      type="text"
+                      value={programRefTitle}
+                      onChange={(e) => setProgramRefTitle(e.target.value)}
+                      placeholder="Contoh: Kursus Kepimpinan..."
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label
+                      htmlFor="preview-tarikh-mula-hotel"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Tarikh Mula
+                    </label>
+                    <input
+                      id="preview-tarikh-mula-hotel"
+                      type="date"
+                      value={hotelTarikhMula}
+                      onChange={(e) => handleHotelTarikhMulaChange(e.target.value)}
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-2 focus:outline-blue-600"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label
+                      htmlFor="preview-tarikh-akhir-hotel"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Tarikh Akhir
+                    </label>
+                    <input
+                      id="preview-tarikh-akhir-hotel"
+                      type="date"
+                      value={hotelTarikhAkhir}
+                      min={hotelTarikhMula || undefined}
+                      onChange={(e) => handleHotelTarikhAkhirChange(e.target.value)}
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-2 focus:outline-blue-600"
+                    />
+                  </div>
+                  <div className="lg:col-span-1">
+                    <label
+                      htmlFor="preview-tempoh-hotel"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Tempoh (Hari)
+                    </label>
+                    <input
+                      id="preview-tempoh-hotel"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={hotelTempoh}
+                      onChange={(e) => setHotelTempoh(e.target.value)}
+                      placeholder="2"
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-center text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 tabular-nums"
+                    />
+                  </div>
+                  <div className="lg:col-span-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="preview-jabatan-hotel"
+                        className="block text-[11px] font-bold text-slate-700 uppercase"
+                      >
+                        Jabatan
+                      </label>
+                      {isCustomJabatanMode && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomJabatanMode(false)}
+                          className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Pilih Senarai
+                        </button>
                       )}
-                      {jabatanOptions.map((jab) => (
-                        <option key={jab} value={jab}>
-                          {jab}
-                        </option>
-                      ))}
-                      <option value="__MANUAL__">+ Taip Nama Jabatan Lain...</option>
-                    </select>
-                  )}
+                    </div>
+                    {isCustomJabatanMode ? (
+                      <input
+                        id="preview-jabatan-hotel"
+                        type="text"
+                        value={programJabatan}
+                        onChange={(e) => setProgramJabatan(e.target.value.toUpperCase())}
+                        placeholder="Taip nama jabatan..."
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
+                      />
+                    ) : (
+                      <select
+                        id="preview-jabatan-hotel"
+                        value={
+                          jabatanOptions.includes(programJabatan) || programJabatan === ''
+                            ? programJabatan
+                            : '__CUSTOM_VAL__'
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__MANUAL__') {
+                            setIsCustomJabatanMode(true);
+                          } else if (val !== '__CUSTOM_VAL__') {
+                            setProgramJabatan(val);
+                          }
+                        }}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-2 focus:outline-blue-600 cursor-pointer"
+                      >
+                        <option value="">-- Pilih Jabatan --</option>
+                        {programJabatan && !jabatanOptions.includes(programJabatan) && (
+                          <option value="__CUSTOM_VAL__">{programJabatan}</option>
+                        )}
+                        {jabatanOptions.map((jab) => (
+                          <option key={jab} value={jab}>
+                            {jab}
+                          </option>
+                        ))}
+                        <option value="__MANUAL__">+ Taip Nama Jabatan Lain...</option>
+                      </select>
+                    )}
+                  </div>
+                  <div className="lg:col-span-2">
+                    <label
+                      htmlFor="preview-tempat-hotel"
+                      className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+                    >
+                      Tempat (Manual)
+                    </label>
+                    <input
+                      id="preview-tempat-hotel"
+                      type="text"
+                      value={hotelTempat}
+                      onChange={(e) => setHotelTempat(e.target.value.toUpperCase())}
+                      placeholder="Contoh: Hotel Seri Pacific..."
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label
-                    htmlFor="preview-tempat"
-                    className="block text-[11px] font-bold text-slate-700 uppercase mb-1"
-                  >
-                    Tempat (Autofill Lokasi IAB)
-                  </label>
-                  <input
-                    id="preview-tempat"
-                    type="text"
-                    value={programTempat}
-                    onChange={(e) => setProgramTempat(e.target.value.toUpperCase())}
-                    placeholder="Contoh: IAB CAWANGAN UTARA"
-                    className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-blue-600 uppercase"
-                  />
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Viewport Kertas A4 Potrait (Skala Responsif Untuk Mobile & Desktop - 1 Page) */}
@@ -2796,7 +3033,7 @@ export const PengiraanBajetPage: React.FC = () => {
                       </h3>
                     </div>
 
-                    {/* Jadual Maklumat Program (NAMA PROGRAM, TARIKH, JABATAN) */}
+                    {/* Jadual Maklumat Program (NAMA PROGRAM, TARIKH, JABATAN, TEMPAT) */}
                     <table className="w-full table-fixed border-collapse text-[11px] border border-slate-800">
                       <colgroup>
                         <col className={previewOption === 'hotel' ? 'w-[28.57%]' : 'w-[21%]'} />
@@ -2816,7 +3053,9 @@ export const PengiraanBajetPage: React.FC = () => {
                             TARIKH:
                           </td>
                           <td className="border border-slate-800 py-1 px-2.5 font-medium">
-                            {programDate.trim() || '-'}
+                            {previewOption === 'hotel'
+                              ? formattedHotelTarikh
+                              : programDate.trim() || '-'}
                           </td>
                         </tr>
                         <tr>
@@ -2832,7 +3071,11 @@ export const PengiraanBajetPage: React.FC = () => {
                             TEMPAT:
                           </td>
                           <td className="border border-slate-800 py-1 px-2.5 font-medium uppercase truncate">
-                            {(programTempat.trim() || selectedIabLocation).toUpperCase()}
+                            {previewOption === 'hotel'
+                              ? hotelTempat.trim()
+                                ? hotelTempat.trim().toUpperCase()
+                                : '-'
+                              : (programTempat.trim() || selectedIabLocation).toUpperCase()}
                           </td>
                         </tr>
                       </tbody>
